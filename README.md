@@ -36,10 +36,15 @@ Requirements: Node 20+, Claude Code installed and signed in on the PC, Tailscale
 
 ```
 npm install
-npm start          # http://127.0.0.1:3170 — the first visit from the PC itself sets the password
+npm start          # http://127.0.0.1:3170
 ```
 
 `ecosystem.linux.config.js` runs the server, the session host and dictation under pm2. The server answers only on loopback and on your Tailscale network.
+
+## Security
+- **There is no password.** Anyone who can reach the server gets full control of your PC: they can run any command in a shell and start Claude Code sessions that act without asking.
+- The server answers only on the PC itself and on your Tailscale network, so **every device on your Tailscale network is fully trusted**.
+- Keep it that way: don't share devices from other people into your Tailscale network, or use a [Tailscale access rule (ACL)](https://tailscale.com/kb/1018/acls) so that only your own devices can reach port 3170. Remove a lost phone from Tailscale right away.
 
 ## Tests
 `npm run test:pure` runs every test that needs no server; `npm run test:instance` starts a throwaway copy of the server on a free port (empty home, made-up secrets) and runs the whole suite against it.
