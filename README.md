@@ -6,10 +6,10 @@ Part of The 151 Universe family of apps.
 
 ## Download
 
-Version 1.28.0, from the [latest release](https://github.com/FrankTheRagnetto/151-Machine/releases/latest):
+Version 1.30.0, from the [latest release](https://github.com/FrankTheRagnetto/151-Machine/releases/latest):
 
-- **Linux (x64)**: [151-machine-1.28.0-linux-x64.tar.gz](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.28.0-linux-x64.tar.gz) – unpack it and run `./start.sh`. It needs Claude Code installed and signed in on the PC. The Claude Agent SDK is not bundled (its license does not allow it): on the first start `start.sh` fetches it with npm, so Node.js 20+ must be there.
-- **Android**: [151-machine-1.28.0.apk](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.28.0.apk)
+- **Linux (x64)**: [151-machine-1.30.0-linux-x64.tar.gz](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.0-linux-x64.tar.gz) – unpack it and run `./start.sh`. It needs Claude Code installed and signed in on the PC. The Claude Agent SDK is not bundled (its license does not allow it): on the first start `start.sh` fetches it with npm, so Node.js 20+ must be there.
+- **Android**: [151-machine-1.30.0.apk](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.0.apk)
 
 **Android** – download the APK on the phone, open it and allow your browser to install apps when Android asks. If you already have a copy of this app that you built yourself, uninstall it first: Android does not update an app signed with a different key. Release APKs are signed with the certificate SHA-256 `BA:F6:6C:75:55:C0:EE:8A:72:ED:FF:86:93:2B:78:A5:97:37:A5:8E:F8:B0:FE:D2:27:D2:D9:D6:8C:64:8F:B1` (`apksigner verify --print-certs <file>.apk`).
 
@@ -19,9 +19,16 @@ Every release lists the SHA-256 of its files in its notes.
 
 *The desktop window on a fresh Linux PC.*
 
+## First start on the phone
+
+The app asks «Where is your PC?». Write the Tailscale name of the PC that runs The 151 Machine (for example `my-pc` or `my-pc.tail1234.ts.net`) or its `100.x` address; port 3170 is assumed unless you add another (`my-pc:3171`). Tailscale must be on, on the phone and on the PC.
+
+- Only Tailscale addresses are accepted: any other site or a home-network address is refused.
+- The address is saved on the phone only after The 151 Machine answered there, and it is asked once.
+- To change it later: when the PC does not answer, the page shows «PC not reachable» with the button «Change the PC address».
+
 ## Known limits
 
-- The phone app in this release cannot reach your PC yet: it shows «PC not reachable». It looks for the PC at a placeholder address that the server does not accept. For now, open the page from the phone's browser instead (your PC's Tailscale address, port 3170).
 - Linux only on the PC side: the server and the session host are not built for Windows or macOS.
 
 ## What it does

@@ -116,7 +116,15 @@ function leggiTailscale(esegui) {
     const self = (st && st.Self) || {};
     for (const a of self.TailscaleIPs || []) if (canon(a)) ip.add(a);
     if (self.HostName) nomi.add(String(self.HostName).toLowerCase());
-    if (self.DNSName) nomi.add(String(self.DNSName).toLowerCase().replace(/\.$/, ''));
+    if (self.DNSName) {
+      const dns = String(self.DNSName).toLowerCase().replace(/\.$/, '');
+      nomi.add(dns);
+      // [24/12/2026, regola 4 di /hack] Il nome corto con cui il tailnet
+      // chiama questo PC: UNA voce esatta, la prima etichetta del suo nome DNS
+      // (può non essere HostName: «My PC» lì è «my-pc»). Mai un modello.
+      const corto = dns.split('.')[0];
+      if (corto) nomi.add(corto);
+    }
   } catch { /* tailscale assente o muto: vale la lista fissa */ }
   return { ip: [...ip], nomi: [...nomi] };
 }

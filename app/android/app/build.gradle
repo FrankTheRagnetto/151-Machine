@@ -7,8 +7,8 @@ android {
         applicationId "com.the151universe.machine"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 32
-        versionName "1.28.0"
+        versionCode 34
+        versionName "1.30.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -21,7 +21,10 @@ android {
             // Each release was inflating the next one, and a fat APK is exactly
             // what makes the download stall. Nothing ever loads an APK from
             // local assets (the app is served from the Pi), so drop them.
-            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!*.apk'
+            // `!<dir>_mockups` [24/12/2026]: public/_mockups (bozze di lavoro, fuori da
+            // git) era arrivata a 2589 file e 17 MB: l'APK 1.29.0 pesava 24 MB contro 6.
+            // La copia offline non apre mai una bozza.
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!*.apk:!<dir>_mockups'
         }
     }
     compileOptions {

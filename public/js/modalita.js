@@ -55,6 +55,9 @@
   // il «grigio dopo 2 mancate e 12 s» resta quello di prima.
   var OGNI_SOCKET_VIVO = 30000;
   var SOCKET_VIVO_MS = 20000;
+  // [24/12/2026] Un riavvio annunciato (4100) dura pochi secondi; ma anche
+  // il PC che si spegne lo annuncia: oltre questo silenzio non è più un riavvio.
+  var RIAVVIO_MAX_MS = 60000;
 
   var stato = { modo: null, fallite: 0, primaFallita: 0, inCorso: false, timer: null, serverEPc: false, ultimaDomanda: 0 };
   function adesso() { return Date.now(); }
@@ -88,6 +91,18 @@
     casa.id = 'casa-offline';
     casa.innerHTML = '<div class="casa-titolo">PC not reachable</div>' +
       '<div class="casa-sotto">What is on this phone is kept. The rest comes back by itself.</div>';
+    // [24/12/2026] Solo nell'app dove il PC l'ha scelto chi la usa: da qui
+    // si riapre la schermata nativa dell'indirizzo (il PC ha cambiato nome).
+    try {
+      if (rete() && rete().indirizzoScelto && rete().indirizzoScelto()) {
+        var cambia = document.createElement('button');
+        cambia.type = 'button';
+        cambia.className = 'casa-cambia';
+        cambia.textContent = 'Change the PC address';
+        cambia.onclick = function () { try { rete().cambiaIndirizzo(); } catch (e) {} };
+        casa.appendChild(cambia);
+      }
+    } catch (e) {}
     var primo = document.getElementById('empty-state') || msgs;
     primo.parentNode.insertBefore(casa, primo);
   }
@@ -181,6 +196,12 @@
         // scritta «PC not reachable» sarebbe falsa (visto in prova).
         // Idem durante un riavvio annunciato (codice 4100) anche sul telefono.
         var inRiavvio = typeof window.isInRestartMode === 'function' && window.isInRestartMode();
+        // [24/12/2026] La sonda nativa, col PC «su», dorme: la sveglia la
+        // pagina che non ha avuto risposta. Giudica lei (2 mancate e 12 s), poi
+        // riserva o copia. Solo dopo una fallita: a PC acceso non parte niente.
+        if (!inRiavvio || adesso() - stato.primaFallita >= RIAVVIO_MAX_MS) {
+          try { if (rete() && typeof rete().senzaRisposta === 'function') rete().senzaRisposta(); } catch (e) {}
+        }
         if (stato.serverEPc || inRiavvio) return;
         if (stato.fallite >= FALLITE_PER_OFFLINE &&
             adesso() - stato.primaFallita >= PAZIENZA_MS) applica(OFFLINE, perche);

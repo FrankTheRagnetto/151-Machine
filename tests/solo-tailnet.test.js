@@ -157,6 +157,34 @@ const RIFIUTATI = ['192.168.1.10', '::ffff:192.168.1.10', '10.0.0.2', '100.63.25
     await new Promise((r) => srv.close(r));
   }
 
+  console.log('\nB1) il nome corto del PC nel tailnet');
+  {
+    const { leggiTailscale } = mod;
+    const { buildAllowedOrigins } = require(path.join(ROOT, 'server', 'cors-origins.js'));
+    // Il PC di un estraneo: il sistema lo chiama «My PC», il tailnet «my-pc».
+    const IP = '100.101.102.103';
+    const ts = leggiTailscale(() => JSON.stringify({ Self: { TailscaleIPs: [IP], HostName: 'My PC', DNSName: 'my-pc.tail0.ts.net.' } }));
+    const origini = buildAllowedOrigins(3170, {}, [...ts.ip, ...ts.nomi]);
+    const muro = creaMuro({ tailscale: ts, origini, log: () => {} });
+    const req = (host, origin) => ({ url: '/', socket: { remoteAddress: '100.70.80.90', localAddress: IP }, headers: { host, ...(origin ? { origin } : {}) } });
+    await t('Host «my-pc:3170» (prima etichetta del nome DNS) → passa, con la sua origine esatta', () => {
+      assert.ok(ts.nomi.includes('my-pc'), 'il nome corto non è nell\'elenco: ' + ts.nomi.join(','));
+      assert.strictEqual(muro.richiestaAmmessa(req('my-pc:3170', 'http://my-pc:3170')), true);
+      assert.strictEqual(muro.richiestaAmmessa(req('my-pc.tail0.ts.net:3170', 'http://my-pc.tail0.ts.net:3170')), true);
+    });
+    await t('è UNA voce esatta, non un modello: altre parole sole, pezzi e nomi simili → no', () => {
+      for (const h of ['other:3170', 'my:3170', 'pc:3170', 'my-pc2:3170', 'tail0:3170', 'my-pc.evil.example:3170', 'my-pc.tail1.ts.net:3170']) {
+        assert.strictEqual(muro.richiestaAmmessa(req(h)), false, h + ' è passato');
+      }
+      assert.strictEqual(muro.richiestaAmmessa(req('my-pc:3170', 'http://other:3170')), false, 'origine di un\'altra parola passata');
+      assert.strictEqual(muro.richiestaAmmessa(req('my-pc:3170', 'http://my-pc.evil.example:3170')), false);
+    });
+    await t('il nome corto non apre la porta a chi non arriva da Tailscale', () => {
+      const lan = { url: '/', socket: { remoteAddress: '192.168.1.50', localAddress: '192.168.1.10' }, headers: { host: 'my-pc:3170' } };
+      assert.strictEqual(muro.richiestaAmmessa(lan), false);
+    });
+  }
+
   await t('l\'origine dell\'app Android è in ALLOWED_ORIGINS (con i nomi Tailscale)', () => {
     const { buildAllowedOrigins } = require(path.join(ROOT, 'server', 'cors-origins.js'));
     const set = buildAllowedOrigins(3170, {}, ['my-pc.example.ts.net', 'fd7a:115c:a1e0::1234:5678']);

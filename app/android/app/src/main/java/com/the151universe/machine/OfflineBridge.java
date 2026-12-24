@@ -79,6 +79,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   · PONTE `AndroidRete` (nessun segreto, /hack 07/10): piRaggiungibile(),
  *     paginaDalTelefono(). (1.20, 12/10: tolti apri(slug) e internet(), che
  *     servivano solo ai 4 siti della scuola — tolti dal proprietario.)
+ *   · [24/12/2026] RISERVA: «il Pi» qui sotto è l'host IN USO, il PC
+ *     principale o quello di riserva. L'altro si sonda (stesso /api/health,
+ *     stesso tetto) solo quando il principale è giù; SceltaHost dice quando
+ *     passare, MainActivity.passa lo fa. A principale su non parte niente.
  */
 public class OfflineBridge {
 
@@ -106,10 +110,15 @@ public class OfflineBridge {
     private volatile Bridge bridge;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService sonde = Executors.newCachedThreadPool();
+    /** L'host in uso (principale o riserva) e l'altro (null = non c'è). */
     private final String urlPi;
+    private final String urlAltro;
+    private final SceltaHost scelta;
     private final String hostPi;
     private final String schemaPi;
     private final int portaPi;
+    /** [24/12/2026] Indirizzo scelto da chi usa l'app: «su» solo se il nome porta dentro Tailscale. */
+    private final boolean soloTailnet;
 
     /** null = non so ancora; true/false = ultima risposta della sonda. */
     private volatile Boolean piSu = null;
@@ -118,11 +127,13 @@ public class OfflineBridge {
     private volatile boolean paginaLocale = false;
     private volatile int ricarichePerErrore = 0;
     private volatile boolean inPrimoPiano = true;
+    private ConnectivityManager.NetworkCallback ascoltoRete;
 
     private final Runnable giro = new Runnable() {
         @Override public void run() {
             if (!inPrimoPiano) return;
             if (Boolean.FALSE.equals(piSu)) sondaInSfondo();
+            if (scelta.suRiserva) sondaAltro();   // il principale è tornato?
             ui.postDelayed(this, OGNI_MS);
         }
     };
@@ -133,9 +144,18 @@ public class OfflineBridge {
      * mentre Capacitor monta la WebView (~0,85 s misurati sul tablet), così
      * col PC irraggiungibile la copia è a schermo in ~3 s invece di ~3,7.
      */
-    OfflineBridge(MainActivity act, String urlPi) {
+    OfflineBridge(MainActivity act, String urlPrincipale, String urlRiserva, SceltaHost scelta) {
         this.act = act;
-        this.urlPi = urlPi;
+        this.scelta = scelta;
+        this.soloTailnet = act.indirizzoScelto();
+        this.urlPi = scelta.suRiserva ? urlRiserva : urlPrincipale;
+        this.urlAltro = scelta.suRiserva ? urlPrincipale : urlRiserva;
+        // [24/12/2026] Arrivati da un cambio di host, lo stato si sa già: se è
+        // «su» vale subito la pazienza piena, se è «giù» la copia esce senza attese.
+        if (scelta.statoIniziale != null) {
+            this.piSu = scelta.statoIniziale ? giudice.segna(true) : giudice.giu();
+            this.sondaAlle = System.currentTimeMillis();
+        }
         String h = null, sc = null;
         int po = -1;
         try { Uri u = Uri.parse(urlPi); h = u.getHost(); sc = u.getScheme(); po = u.getPort(); } catch (Exception ignored) {}
@@ -156,14 +176,15 @@ public class OfflineBridge {
         wv.addJavascriptInterface(new Ponte(), "AndroidRete");
         try {
             ConnectivityManager cm = (ConnectivityManager) act.getSystemService(Context.CONNECTIVITY_SERVICE);
-            cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+            ascoltoRete = new ConnectivityManager.NetworkCallback() {
                 @Override public void onAvailable(Network n) { sondaInSfondo(); }
                 @Override public void onLost(Network n) { sondaInSfondo(); }
                 // Arriva a raffica (anche per la forza del segnale): serve solo a risalire.
                 @Override public void onCapabilitiesChanged(Network n, android.net.NetworkCapabilities c) {
                     if (Boolean.FALSE.equals(piSu)) sondaInSfondo();
                 }
-            });
+            };
+            cm.registerDefaultNetworkCallback(ascoltoRete);
         } catch (Exception ignored) {}
         ui.postDelayed(giro, OGNI_MS);
         // [01/12/2026] La prima pagina la chiede Capacitor dentro
@@ -183,6 +204,16 @@ public class OfflineBridge {
 
     void onResume() { inPrimoPiano = true; ui.removeCallbacks(giro); ui.post(giro); sondaInSfondo(); }
     void onPause() { inPrimoPiano = false; ui.removeCallbacks(giro); }
+
+    /** L'Activity muore (a ogni cambio di host): l'ascolto della rete non resta indietro. */
+    void chiudi() {
+        if (ascoltoRete == null) return;
+        try {
+            ((ConnectivityManager) act.getSystemService(Context.CONNECTIVITY_SERVICE)).unregisterNetworkCallback(ascoltoRete);
+        } catch (Exception ignored) {}
+    }
+
+    boolean suRiserva() { return scelta.suRiserva; }
 
     // ─── La sonda ──────────────────────────────────────────────────────────
 
@@ -218,20 +249,12 @@ public class OfflineBridge {
             } else {
                 v = new Volo(System.currentTimeMillis() + SONDA_MS);
                 final Volo nuovo = v;
-                v.f = sonde.submit(() -> chiedi(nuovo));
+                v.f = sonde.submit(() -> chiedi(nuovo, urlPi, soloTailnet));
                 inVolo = v;
             }
         }
         if (v == null) { segna(false); return false; }
-        boolean ok;
-        try { ok = v.f.get(Math.max(1, v.fine - System.currentTimeMillis()), TimeUnit.MILLISECONDS); }
-        catch (Exception e) {
-            ok = false;
-            // Chiude la connessione che sta ancora provando: il filo finisce qui
-            // invece di passare all'indirizzo dopo (il DNS non si ferma, ma non si accatasta).
-            HttpURLConnection c = v.conn;
-            if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
-        }
+        boolean ok = attendi(v);
         if (v.contata.compareAndSet(false, true)) {
             try { segna(ok); } finally { v.giudicata.countDown(); }
         } else {
@@ -240,10 +263,53 @@ public class OfflineBridge {
         return ok;
     }
 
-    private boolean chiedi(Volo v) {
+    /** L'esito della sonda in volo, entro la sua scadenza. */
+    private static boolean attendi(Volo v) {
+        try { return v.f.get(Math.max(1, v.fine - System.currentTimeMillis()), TimeUnit.MILLISECONDS); }
+        catch (Exception e) {
+            // Chiude la connessione che sta ancora provando: il filo finisce qui
+            // invece di passare all'indirizzo dopo (il DNS non si ferma, ma non si accatasta).
+            HttpURLConnection c = v.conn;
+            if (c != null) try { c.disconnect(); } catch (Exception ignored) {}
+            return false;
+        }
+    }
+
+    // [24/12/2026] La sonda all'altro host: una per volta, solo con l'app
+    // davanti; una ancora appesa (DNS) oltre il suo tempo vale mancata.
+    private final AtomicBoolean altroInCorso = new AtomicBoolean(false);
+    private volatile Volo voloAltro = null;
+    private void sondaAltro() {
+        if (urlAltro == null || !inPrimoPiano || !altroInCorso.compareAndSet(false, true)) return;
+        sonde.submit(() -> {
+            boolean ok = false;
+            try {
+                if (voloAltro == null || voloAltro.f.isDone()) {
+                    final Volo v = new Volo(System.currentTimeMillis() + SONDA_MS);
+                    v.f = sonde.submit(() -> chiedi(v, urlAltro, false));
+                    voloAltro = v;
+                    ok = attendi(v);
+                }
+            } finally { altroInCorso.set(false); }
+            esegui(scelta.altro(ok));
+        });
+    }
+
+    private void esegui(SceltaHost.Mossa mossa) {
+        if (mossa == SceltaHost.Mossa.RESTA) return;
+        if (mossa == SceltaHost.Mossa.PROVA_RISERVA) { sondaAltro(); return; }
+        ui.post(() -> { if (inPrimoPiano) act.passa(mossa); });
+    }
+
+    private static boolean chiedi(Volo v, String url, boolean soloTailnet) {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(urlPi + "/api/health").openConnection();
+            // [24/12/2026] Un nome scelto a mano può portare altrove su un'altra
+            // rete (il Wi-Fi di un bar che risponde lui a «my-pc»): allora vale
+            // «giù» e la pagina esce dalla copia, mai da lì.
+            if (soloTailnet && !IndirizzoScelto.tuttiTailnet(
+                    java.net.InetAddress.getAllByName(IndirizzoScelto.hostDi(url)))) return false;
+            c = (HttpURLConnection) new URL(url + "/api/health").openConnection();
             v.conn = c;
             c.setConnectTimeout(SONDA_MS);
             c.setReadTimeout(SONDA_MS);
@@ -284,6 +350,7 @@ public class OfflineBridge {
                 if (wv != null) wv.evaluateJavascript("window.__retePiCambiata&&window.__retePiCambiata()", null);
             });
         }
+        esegui(scelta.verdetto(Boolean.TRUE.equals(ora)));
     }
 
     private volatile long ultimaSondaChiesta = 0;
@@ -398,13 +465,34 @@ public class OfflineBridge {
         /** Questa pagina l'ha servita il telefono, dalla copia nell'APK? */
         @JavascriptInterface
         public boolean paginaDalTelefono() { return paginaLocale; }
+
+        /** Su quale PC si è: «principale» o «riserva» . */
+        @JavascriptInterface
+        public String host() { return scelta.suRiserva ? "riserva" : "principale"; }
+
+        /**
+         * [24/12/2026] La pagina non ha avuto risposta (modalita.js). Con
+         * l'host «su» nessuno sonda: un PC che si spegne ad app aperta, senza che
+         * la rete del telefono cambi, il giudice non lo saprebbe mai. Da qui
+         * parte la sonda; se manca, le conferme e la pazienza sono le solite.
+         */
+        @JavascriptInterface
+        public void senzaRisposta() { sondaInSfondo(); }
+
+        /** [24/12/2026] Il PC l'ha scelto chi usa l'app (indirizzo di fabbrica finto)? */
+        @JavascriptInterface
+        public boolean indirizzoScelto() { return soloTailnet; }
+
+        /** [24/12/2026] Riapre la schermata nativa dell'indirizzo; le regole stanno lì, non qui. */
+        @JavascriptInterface
+        public void cambiaIndirizzo() { ui.post(act::cambiaIndirizzo); }
     }
 
-    /** Per AndroidUpdater (paletto 7 di /hack): l'APK si scarica solo dal Pi. */
+    /** Per AndroidUpdater (paletto 7 di /hack): l'APK si scarica solo dal Pi, mai dalla riserva . */
     boolean apkAmmesso(String url) {
         try {
             Uri u = Uri.parse(url);
-            return eDelPi(u) && "/api/download-apk".equals(u.getPath());
+            return !scelta.suRiserva && eDelPi(u) && "/api/download-apk".equals(u.getPath());
         } catch (Exception e) { return false; }
     }
 }

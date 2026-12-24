@@ -15,8 +15,12 @@ import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.CapConfig;
 import com.getcapacitor.WebViewListener;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Scanner;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
 
@@ -28,6 +32,35 @@ public class MainActivity extends BridgeActivity {
     /** Le tre modalità: copia dell'app servita dal telefono quando il Pi manca (2026-10-07). */
     private OfflineBridge offline;
 
+    /**
+     * [24/12/2026] La mossa che fa nascere la PROSSIMA Activity (vedi passa).
+     * Statica: sopravvive a recreate(), muore col processo; si legge una volta sola,
+     * quindi ogni avvio vero riparte dal PC principale.
+     */
+    private static SceltaHost.Mossa passaggio = null;
+    /**
+     * [24/12/2026] La finestra ha disegnato il suo primo fotogramma e il logo
+     * d'avvio è andato via. Un recreate() PRIMA lascia il logo di Android sopra l'app
+     * per sempre (visto su un telefono vero: pagina della riserva caricata, schermo fermo sul
+     * logo): la mossa arrivata troppo presto aspetta in `mossaInAttesa`.
+     */
+    private boolean finestraPronta = false;
+    private SceltaHost.Mossa mossaInAttesa = null;
+    private static final long DOPO_IL_LOGO_MS = 600;
+    /** Dettatura in corso: il registratore vive col Bridge, cambiare host la perderebbe. */
+    private boolean micAcceso = false;
+
+    /**
+     * [24/12/2026] L'app con l'indirizzo di fabbrica finto (quella pubblica):
+     * il PC lo sceglie chi la usa (IndirizzoScelto, SchermoIndirizzo). Con un
+     * indirizzo di fabbrica vero resta tutto false e niente di questo gira.
+     */
+    private boolean indirizzoScelto = false;
+    /** Questa Activity mostra la schermata dell'indirizzo: nessun Bridge (vedi load). */
+    private boolean chiedeIndirizzo = false;
+    /** Statica come `passaggio`: la prossima Activity riapre la schermata (cambio chiesto dalla pagina). */
+    private static boolean cambioIndirizzo = false;
+
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest; // API 26+
     private final AudioManager.OnAudioFocusChangeListener focusListener =
@@ -38,12 +71,54 @@ public class MainActivity extends BridgeActivity {
         // [01/12/2026] La sonda del PC parte PRIMA di super.onCreate: lavora
         // mentre Capacitor monta la WebView. Dentro super.onCreate Capacitor
         // chiede già la prima pagina; installa() la fa ripartire col nostro client.
-        String urlPc = null;
-        try { urlPc = com.getcapacitor.CapConfig.loadDefault(this).getServerUrl(); } catch (Exception ignored) {}
-        offline = new OfflineBridge(this, urlPc);
+        // [24/12/2026] L'indirizzo della riserva sta solo in capacitor.config.json.
+        String urlPc = null, urlRiserva = null;
+        try {
+            CapConfig cfg = CapConfig.loadDefault(this);
+            urlPc = cfg.getServerUrl();
+            urlRiserva = cfg.getPluginConfiguration("Riserva").getString("url");
+        } catch (Exception ignored) {}
+        // [24/12/2026] Indirizzo di fabbrica finto: vale quello scelto da chi usa
+        // l'app; se manca (primo avvio) o va cambiato, la schermata e nient'altro.
+        if (IndirizzoScelto.segnaposto(urlPc)) {
+            final String fabbrica = urlPc;
+            final String salvato = SchermoIndirizzo.salvato(this);
+            final boolean cambio = cambioIndirizzo;
+            cambioIndirizzo = false;
+            passaggio = null;
+            if (salvato == null || cambio) {
+                chiedeIndirizzo = true;
+                super.onCreate(savedInstanceState);
+                SchermoIndirizzo.mostra(this, fabbrica, salvato, this::recreate);
+                return;
+            }
+            indirizzoScelto = true;
+            urlPc = salvato;
+            urlRiserva = null;                       // la riserva è di chi ha due PC nella config
+            config = configCon(salvato);
+        }
+        SceltaHost scelta = new SceltaHost(passaggio);
+        passaggio = null;
+        // `config` null = Capacitor legge il file da sé (il principale, come sempre).
+        if (scelta.suRiserva) config = configCon(urlRiserva);
+        offline = new OfflineBridge(this, urlPc, urlRiserva, scelta);
         offline.sondaSubito();
         super.onCreate(savedInstanceState);
         offline.installa(getBridge());
+        final android.view.View radice = getWindow().getDecorView();
+        radice.getViewTreeObserver().addOnDrawListener(new android.view.ViewTreeObserver.OnDrawListener() {
+            private boolean visto = false;
+            @Override public void onDraw() {
+                if (visto) return;
+                visto = true;
+                radice.postDelayed(() -> {
+                    finestraPronta = true;
+                    SceltaHost.Mossa m = mossaInAttesa;
+                    mossaInAttesa = null;
+                    if (m != null) passa(m);
+                }, DOPO_IL_LOGO_MS);
+            }
+        });
         requestNeededPermissions();
         enableWebViewMicPermission();
         installAudioFocusBridge();
@@ -55,6 +130,62 @@ public class MainActivity extends BridgeActivity {
         // app. We now WANT the OS to throttle us in the background.
         // NB: the exemption already granted on the phone survives this change —
         // it must be revoked by hand in Android settings (see projects/phone.md).
+    }
+
+    /** [24/12/2026] Con la schermata dell'indirizzo a schermo non nasce nessun Bridge: niente pagina, niente ponti. */
+    @Override
+    protected void load() {
+        if (!chiedeIndirizzo) super.load();
+    }
+
+    /** L'indirizzo in uso l'ha scelto chi usa l'app ? */
+    boolean indirizzoScelto() { return indirizzoScelto; }
+
+    /** Dalla pagina («PC not reachable» → Change address): riapre la schermata. Solo se l'indirizzo è scelto. */
+    void cambiaIndirizzo() {
+        if (!indirizzoScelto || micAcceso || !finestraPronta || isFinishing() || isDestroyed()) return;
+        android.util.Log.i("151-RETE", "cambio indirizzo chiesto");
+        cambioIndirizzo = true;
+        recreate();
+    }
+
+    /**
+     * La config di sempre con un altro server.url [24/12/2026]. Dal JSON e non
+     * da CapConfig.Builder: il Builder ha altri valori di partenza (initialFocus
+     * false) e ogni opzione aggiunta al file andrebbe ricopiata qui a mano.
+     */
+    @SuppressWarnings("deprecation")
+    private CapConfig configCon(String url) {
+        try (InputStream in = getAssets().open("capacitor.config.json")) {
+            JSONObject json = new JSONObject(new Scanner(in, "UTF-8").useDelimiter("\\A").next());
+            json.getJSONObject("server").put("url", url);
+            return new CapConfig(getAssets(), json);
+        } catch (Exception e) {
+            throw new IllegalStateException("capacitor.config.json illeggibile", e);
+        }
+    }
+
+    /**
+     * Cambia l'host dell'app intera [24/12/2026]. Capacitor lega all'indirizzo,
+     * nel costruttore del Bridge, le origini ammesse del ponte (setAllowedOriginRules →
+     * MessageHandler) e lo script d'avvio (addDocumentStartJavaScript): un loadUrl
+     * verso un altro host resterebbe senza plugin. recreate() fa un'Activity nuova
+     * con un Bridge nuovo; quello vecchio chiude da sé la sua WebView
+     * (Bridge.onDetachedFromWindow). Dettatura in corso → niente: la sonda dopo
+     * ripropone la mossa.
+     */
+    void passa(SceltaHost.Mossa mossa) {
+        if (passaggio != null || micAcceso || isFinishing() || isDestroyed()) return;
+        if (!finestraPronta) { mossaInAttesa = mossa; return; }
+        android.util.Log.i("151-RETE", "cambio host: " + mossa);
+        passaggio = mossa;
+        recreate();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (offline != null) offline.chiudi();
+        super.onDestroy();
     }
 
     @Override
@@ -115,6 +246,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void micService(String action) {
+        micAcceso = MicService.ACTION_START.equals(action);
         try {
             Intent i = new Intent(this, MicService.class).setAction(action);
             if (MicService.ACTION_START.equals(action) && Build.VERSION.SDK_INT >= 26) startForegroundService(i);
@@ -149,6 +281,7 @@ public class MainActivity extends BridgeActivity {
         // (3) Fallback path: <a download> / any WebView-initiated download.
         try {
             webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, length) -> {
+                if (offline.suRiserva()) return;   // l'APK arriva solo dal principale 
                 if (isApkUrl(url) || "application/vnd.android.package-archive".equals(mimeType)) {
                     updater.start(url);
                 }
@@ -216,7 +349,7 @@ public class MainActivity extends BridgeActivity {
                 android.util.Log.w("151-UPDATER", "APK rifiutato: indirizzo non del Pi");
                 final WebView wv = getBridge().getWebView();
                 if (wv != null) wv.post(() -> wv.evaluateJavascript(
-                    "window.__updateEvent&&window.__updateEvent({state:'error',code:'unknown',message:'Aggiornamento solo dal Raspberry Pi.'})", null));
+                    "window.__updateEvent&&window.__updateEvent({state:'error',code:'unknown',message:'Updates come only from The 151 Machine.'})", null));
                 return;
             }
             if (updater != null) updater.start(url);

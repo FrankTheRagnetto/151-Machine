@@ -4510,6 +4510,11 @@ html[data-modalita="offline"] #casa-offline {
 }
 #casa-offline .casa-titolo { font-size: 17px; font-weight: 600; color: var(--text); }
 #casa-offline .casa-sotto { margin-top: -6px; font-size: 13px; line-height: 1.45; color: var(--text-dim); }
+#casa-offline .casa-cambia {
+  align-self: flex-start; min-height: 44px; padding: 0 16px;
+  font: inherit; font-size: 14px; color: var(--accent);
+  background: transparent; border: 1px solid var(--accent); border-radius: var(--r-md);
+}
 html[data-senza-accesso="si"] #messages,
 html[data-senza-accesso="si"] #session-list,
 html[data-senza-accesso="si"] #recent-sessions-strip { display: none !important; }

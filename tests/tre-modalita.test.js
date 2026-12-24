@@ -160,6 +160,27 @@ t('A8 il PC muto: grigio solo dopo 2 fallite E 12 s di silenzio', async () => {
   assert.strictEqual(s.ctx.modalitaAttuale(), 'offline', '12 s dalla prima fallita: PC giù davvero');
 });
 
+t('A9 il PC tace ad app aperta → la pagina sveglia la sonda del telefono; a PC acceso mai; un riavvio annunciato ha 60 s ', async () => {
+  let sveglie = 0;
+  const s = sandbox({ telefono: { piRaggiungibile: () => true, paginaDalTelefono: () => false, senzaRisposta: () => { sveglie++; } } });
+  let ora = 1000000;
+  s.ctx.Date = { now: () => ora };
+  const giro = async (r) => { s.risposte.push(r); s.ctx.modalitaControlla('prova'); await flush(); };
+  // cliAvailable: è il PC vero, il caso in cui la pagina da sola non dice mai OFFLINE.
+  s.risposte.push(H({ chatAvailable: true, cliAvailable: true }));
+  s.avvia(); await flush();
+  await giro(H({ chatAvailable: true, cliAvailable: true }));
+  assert.strictEqual(sveglie, 0, 'PC acceso: nessuna sonda in più');
+  await giro('giu');
+  assert.strictEqual(sveglie, 1, 'una fallita: la sonda parte');
+  await giro(H({ chatAvailable: true, cliAvailable: true }));
+  s.ctx.isInRestartMode = () => true;
+  await giro('giu'); ora += 59000; await giro('giu');
+  assert.strictEqual(sveglie, 1, 'riavvio annunciato: si aspetta');
+  ora += 1000; await giro('giu');
+  assert.strictEqual(sveglie, 2, 'dopo 60 s non è un riavvio');
+});
+
 t('A10 risalita sotto i 30 s: fuori da PIENA si richiede ogni pochi secondi', () => {
   const m = leggi('public/js/modalita.js').match(/var OGNI = \{ piena: (\d+), offline: (\d+) \}/);
   assert.ok(m && Number(m[1]) <= 5000 && Number(m[2]) <= 5000);
@@ -403,8 +424,8 @@ t('D11 niente aggiornamento dentro l\'app: la pagina non chiede versioni e non c
 
 t('D8 MainActivity accende il servitore e lo segue in primo piano/sfondo', () => {
   const main = leggi(JAVA + 'MainActivity.java');
-  // La sonda parte PRIMA di super.onCreate, il client dopo.
-  assert.ok(/offline = new OfflineBridge\(this, urlPc\);\s*offline\.sondaSubito\(\);\s*super\.onCreate\(savedInstanceState\);\s*offline\.installa\(getBridge\(\)\);/.test(main));
+  // [01/12/2026] La sonda parte PRIMA di super.onCreate, il client dopo.
+  assert.ok(/offline = new OfflineBridge\(this, urlPc, urlRiserva, scelta\);\s*offline\.sondaSubito\(\);\s*super\.onCreate\(savedInstanceState\);\s*offline\.installa\(getBridge\(\)\);/.test(main));
   assert.ok(/offline\.onResume\(\)/.test(main) && /offline\.onPause\(\)/.test(main));
 });
 
