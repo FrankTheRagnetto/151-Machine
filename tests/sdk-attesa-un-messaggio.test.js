@@ -83,7 +83,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     await tick(120);
     check(t._closed, '(D) al tetto il messaggio si chiude da solo');
   }
-  // (E) il proprietario scrive mentre è in attesa: niente interrupt del CLI fermo ------
+  // (E) Il proprietario scrive mentre è in attesa: niente interrupt del CLI fermo ------
   {
     const s = fakeSession(); const t = new SdkTurnProc(s); s.activeTurn = t; collect(t);
     route.call(s, bgOn); route.call(s, result1);
@@ -94,6 +94,11 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     const s2 = fakeSession(); const t2 = new SdkTurnProc(s2); s2.activeTurn = t2; collect(t2);
     route.call(s2, txt('lavoro')); t2.kill();
     check(s2.interrupts === 1, '(E) kill a turno vivo interrompe come prima');
+    // #f7sw: il registro non chiama «User-killed» un turno a riposo, e lo dice per uno fermato davvero
+    const { rigaChiusura } = require('../server/stream-handler');
+    const sid = 'aaaaaaaa-0000-0000-0000-000000000000';
+    check(/^\[CLI\] Resting turn closed for session aaaaaaaa — CLI still running/.test(rigaChiusura(t, sid)) && !/User-killed/.test(rigaChiusura(t, sid)), '(E) turno a riposo chiuso: il registro non dice «User-killed»');
+    check(/^\[CLI\] User-killed process closed for session aaaaaaaa — skipping done$/.test(rigaChiusura(t2, sid)), '(E) turno fermato davvero: la riga di sempre');
   }
   // (F) La ripresa annulla la grazia: un seguito lento non viene troncato ---
   {

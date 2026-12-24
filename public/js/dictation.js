@@ -2,17 +2,14 @@
  *
  * Primary path (Android/iOS): native Capacitor VoiceRecorder plugin.
  *   tap → requestAudioRecordingPermission + startRecording (+ Android audio focus)
- *   tap again → stopRecording → base64 → ArrayBuffer → single WS binary frame
- *   Server decodes container (aac/m4a/webm) via ffmpeg autodetect.
+ *   tap again → stopRecording → one clip
  *
- * Fallback path (browser / no plugin): legacy getUserMedia + MediaRecorder
- *   streaming webm/opus chunks every 500ms over WS.
+ * Fallback path (browser / no plugin): getUserMedia + MediaRecorder, the whole
+ *   clip collected locally and shipped on stop.
  *
- * Protocol (unchanged):
- *   → {type:'dictation_start', language:'auto', format:'webm'|'aac'}
- *   → binary audio frames
- *   → {type:'dictation_stop'}
- *   ← {type:'dictation_ready'|'dictation_partial'|'dictation_final'|'dictation_error'}
+ * Transport: HTTP only (POST /api/dictation/transcribe, GET /api/dictation/result/<id>).
+ *   Server decodes container (aac/m4a/webm) via ffmpeg autodetect. The chat
+ *   socket carries only `dictation_state` (the restart guard below).
  *
  * Tap-to-toggle only. Single onClick handler. No hold.
  * No waveform/pulse — red button is the only visual feedback.
@@ -36,7 +33,6 @@
   var mediaStream = null;
   var recorder = null;
   var recordedChunks = [];   // webview: full clip collected locally, shipped on stop
-  var sessionIdRemote = null;
   var maxDurationTimer = null;
 
   // Never-lose-audio state: the last recorded clip survives timeout/error so
@@ -44,12 +40,10 @@
   var lastClipBlob = null;   // Blob of the last shipped clip; cleared only on a real final
   var lastClipFmt  = 'webm';
   var recordStartTs = 0;     // wall-clock start of the current recording (for duration)
-  var progressTimer = null;  // ticks real elapsed-time feedback during transcription
-  var autoRetried = false;   // gate: on a transport drop, re-ship the buffered clip at most once
-  var startSessionId = null; // : la sessione dove la presa è cominciata
-  var invioWebview = null;   // : «Invia» premuto sulla presa del browser (shipWebviewClip lo legge)
+  var startSessionId = null; // #q8fs: la sessione dove la presa è cominciata
+  var invioWebview = null;   // #q8fs: «Invia» premuto sulla presa del browser (shipWebviewClip lo legge)
 
-  // Safety ceiling on a single recording (NOT an artificial limit). the owner wants no
+  // Safety ceiling on a single recording (NOT an artificial limit). The owner wants no
   // duration limit — up to ~1h in one shot. This only guards a mic left recording
   // by accident; at the ceiling we stop and transcribe (never discard the audio).
   var MAX_RECORDING_MS = 60 * 60 * 1000;
@@ -109,6 +103,49 @@
       });
   }
 
+  // --- Tracce della presa (22/11/2026) ---------------------------------------
+  // Un vocale che non arriva mai al PC spariva senza segno: il server vede solo
+  // ciò che riceve. Ogni passo della presa va in una coda sul telefono
+  // (localStorage, sopravvive all'app chiusa) e parte verso il PC appena
+  // risponde: un esito «persa» o «in-attesa» lascia un file persa-*.json in
+  // ~/.151machine/dictation-recovery (server/dettatura-traccia.js).
+  var TRACCE_KEY = '151_dettatura_tracce';
+  var TRACCE_MAX = 100;
+  var tracceInVolo = false;
+  function tracceLeggi() {
+    try { var a = JSON.parse(localStorage.getItem(TRACCE_KEY) || '[]'); return Array.isArray(a) ? a : []; }
+    catch (e) { return []; }
+  }
+  function tracceScrivi(a) {
+    try { localStorage.setItem(TRACCE_KEY, JSON.stringify(a.slice(-TRACCE_MAX))); } catch (e) {}
+  }
+  function traccia(evento, dati) {
+    var t = { evento: evento, t: Date.now(), modo: mode || '' };
+    if (dati) for (var k in dati) if (Object.prototype.hasOwnProperty.call(dati, k)) t[k] = dati[k];
+    LOG('traccia', evento, t.esito || '');
+    var a = tracceLeggi(); a.push(t); tracceScrivi(a);
+    mandaTracce();
+  }
+  function mandaTracce() {
+    if (tracceInVolo || !window.authToken) return;
+    var a = tracceLeggi();
+    if (!a.length) return;
+    tracceInVolo = true;
+    var base = (typeof window.getServerUrl === 'function') ? (window.getServerUrl() || '') : '';
+    var n = a.length;
+    fetch(base + '/api/dictation/traccia', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + window.authToken },
+      body: JSON.stringify({ tracce: a })
+    }).then(function(res) {
+      tracceInVolo = false;
+      if (!res.ok) return;
+      // Via solo quelle mandate: una nata nel frattempo resta in coda.
+      tracceScrivi(tracceLeggi().slice(n));
+      if (tracceLeggi().length) mandaTracce();
+    }).catch(function() { tracceInVolo = false; });
+  }
+
   function startMaxDurationTimer() {
     recordStartTs = Date.now();
     if (maxDurationTimer) clearTimeout(maxDurationTimer);
@@ -164,10 +201,6 @@
       micBtn.title = 'Voice input';
     }
   }
-  // Back-compat no-ops (old callers removed; kept so nothing throws if referenced).
-  function stopProgressTicker() {
-    if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
-  }
 
   // Ship one blob to whisper via HTTP POST (NOT the chat /ws socket). The old path
   // sent the audio as a WS binary frame on window.ws — the same socket chat uses
@@ -190,11 +223,13 @@
     clipSettled = true;
     stopClipPolling();
     forgetPending();
+    if (currentClipId) { delete invii[currentClipId]; inviiTogli(currentClipId); }
     LOG('consegnato via', via, 'chars', (text || '').length);
     // Arrivo in ritardo (avevamo già rimesso il pulsante a riposo): i vecchi
     // segnaposto nel campo di testo non valgono più — si scrive al cursore.
     if (state === 'idle') resetPartialMarkersToCaret();
     commitFinal(text || '');
+    if (!(text || '').trim()) toast('No words heard in that recording', 'warning');
     lastClipBlob = null;
     setMicTranscribing(false);
     finalizeStop();
@@ -207,7 +242,11 @@
     stopClipPolling();
     function tick() {
       if (clipSettled) return;
-      if (Date.now() > deadlineTs) { stopClipPolling(); return; }
+      if (Date.now() > deadlineTs) {
+        stopClipPolling();
+        delete invii[clipId];   // la copia sul telefono resta: alla prossima apertura riparte
+        return;
+      }
       fetchClipResult(clipId).then(function(text) {
         if (text === null) { pollTimer = setTimeout(tick, 8000); return; }
         deliverText(text, 'ritiro-per-id');
@@ -220,13 +259,25 @@
 
   function sendClip(blob, fmt, durationMs, invio) {
     if (!blob || !blob.size) { toast('No audio captured', 'error'); finalizeStop(); return; }
+    traccia('fine-presa', { byte: blob.size, ms: durationMs || 0, invio: !!invio });
     if (invio) { inviaDaSolo(blob, fmt, durationMs, invio); return; }
     lastClipBlob = blob;
     lastClipFmt  = fmt;
     state = 'stopping';
     clipSettled = false;
     currentClipId = newClipId();
-    rememberPending(currentClipId);
+    // La copia sul telefono (IndexedDB, come «Invia mentre registri»): se la
+    // POST non arriva mai o l'app muore, alla riapertura riparte e il testo
+    // torna nel campo. Senza IndexedDB resta il vecchio ritiro per id.
+    var copia = { clipId: currentClipId, campo: true, sessionId: startSessionId || window.activeSessionId || '',
+      blob: blob, fmt: fmt, durationMs: durationMs || 0, at: Date.now(), tentativi: 1 };
+    invii[currentClipId] = true;
+    (function(id) {
+      inviiSalva(copia).catch(function(e) {
+        rememberPending(id);
+        traccia('copia-non-salvata', { clipId: id, byte: blob.size, motivo: (e && e.message) || 'IndexedDB' });
+      });
+    })(currentClipId);
     setMicTranscribing(true);
     // Il ritiro parte in parallelo: primo colpo a 15s, poi ogni 8s, con una
     // scadenza generosa legata alla durata reale del clip.
@@ -298,8 +349,10 @@
         // acceso fino alla sua scadenza (l'audio è già dal server, il testo
         // arriverà appena la rete regge). L'audio locale resta salvato.
         saveClipToDisk('http-failed');
+        traccia('caricamento-fallito', { clipId: clipId, esito: 'in-attesa', byte: blob.size, ms: durationMs || 0,
+          motivo: (err && err.message) || 'rete', nota: 'copia sul telefono, riparte alla riapertura' });
         toast('Transcription delayed — still listening, audio saved', 'warning');
-        // Il pulsante torna a riposo,
+        // Il pulsante torna a riposo (il proprietario deve poter continuare a lavorare),
         // ma il ritiro per id resta acceso: se il testo arriva dopo, atterra.
         setMicTranscribing(false);
         finalizeStop();
@@ -312,7 +365,7 @@
     });
   }
 
-  // --- «Invia mentre registri» -------------------------
+  // --- «Invia mentre registri» (#q8fs, il proprietario 10/11) -------------------------
   // Invia durante la presa = l'audio si trascrive e parte DA SOLO nella sessione
   // dove la presa è cominciata; il proprietario può uscire dalla sessione o chiudere l'app.
   // Il microfono resta com'era: il testo va nel campo della sessione aperta.
@@ -361,6 +414,16 @@
       .then(function(j) { return (j && j.status === 'done') ? j : null; });
   }
 
+  // [24/11/2026 #x85t] Testo e allegati presi dal campo con «Send»: se la presa
+  // muore prima di partire (niente audio, registratore rotto) tornano nel campo.
+  var invioSospeso = null;
+  function rimettiNelCampo() {
+    var s = invioSospeso; invioSospeso = null;
+    if (!s || window.activeSessionId !== s.sessionId) return;
+    if (s.prefix && !messageInput.value.trim()) { messageInput.value = s.prefix; setHasText(); }
+    if (s.allegati.length && typeof window.rimettiAllegati === 'function') window.rimettiAllegati(s.allegati, false);
+  }
+
   // Il tasto Invia premuto durante la presa.
   function inviaMentreRegistri() {
     var sid = startSessionId || window.activeSessionId || null;
@@ -373,35 +436,91 @@
       resetPartialMarkersToCaret();
       setHasText();
     }
+    // [24/11/2026 #x85t] Anche gli allegati (screenshot) partono col vocale.
+    var allegati = (window.activeSessionId === sid && typeof window.prendiAllegati === 'function')
+      ? window.prendiAllegati() : [];
     if (typeof window.haptic === 'function') window.haptic(10);
-    LOG('invia mentre registri -> sessione', String(sid).slice(0, 8), 'prefisso', prefisso.length);
-    stopDictation({ sessionId: sid, prefix: prefisso });
+    LOG('invia mentre registri -> sessione', String(sid).slice(0, 8), 'prefisso', prefisso.length, 'allegati', allegati.length);
+    invioSospeso = { sessionId: sid, prefix: prefisso, allegati: allegati };
+    stopDictation({ sessionId: sid, prefix: prefisso, allegati: allegati });
   }
 
   function inviaDaSolo(blob, fmt, durationMs, invio) {
     var rec = {
       clipId: newClipId(), sessionId: invio.sessionId, prefix: invio.prefix || '',
-      blob: blob, fmt: fmt, durationMs: durationMs || 0, at: Date.now(), tentativi: 1
+      blob: blob, fmt: fmt, durationMs: durationMs || 0, at: Date.now(), tentativi: 1, allegati: []
     };
     invii[rec.clipId] = true;
+    invioSospeso = null;   // l'audio c'è: testo e allegati viaggiano con lui
     // Il microfono torna libero subito: il resto non ha più bisogno della pagina.
     finalizeStop();
     toast('Transcribing — it will send itself', 'info');
-    inviiSalva(rec).catch(function(e) { LOG('invio: copia sul telefono non salvata', e && e.message); })
+    preparaAllegati(invio.allegati).then(function(lista) {
+      rec.allegati = lista;
+      return inviiSalva(rec);
+    }).catch(function(e) {
+      LOG('invio: copia sul telefono non salvata', e && e.message);
+      traccia('copia-non-salvata', { clipId: rec.clipId, byte: blob && blob.size, motivo: (e && e.message) || 'IndexedDB' });
+    })
       .then(function() { caricaInvio(rec, 0); });
+  }
+
+  // Ogni allegato diventa o un riferimento già sul PC (caricato quando il proprietario l'ha
+  // aggiunto) o il suo contenuto, da salvare con la clip e caricare prima.
+  function preparaAllegati(voci) {
+    voci = Array.isArray(voci) ? voci : [];
+    return Promise.all(voci.map(function(v) {
+      if (!v) return null;
+      var nome = v.name || 'file';
+      if (v._ref && v._ref.path) return { ref: v._ref, name: nome };
+      if (typeof window.resolveAttachmentBlob !== 'function') return null;
+      return window.resolveAttachmentBlob(v).then(function(b) {
+        return { blob: b, name: nome, mime: v.mimeType || v.type || b.type || '' };
+      }).catch(function(e) {
+        toast('Not sent with the voice message: ' + nome, 'error');
+        traccia('allegato-illeggibile', { motivo: (e && e.message) || '?' });
+        return null;
+      });
+    })).then(function(l) { return l.filter(Boolean); });
+  }
+
+  // Carica sul PC gli allegati che non ci sono ancora. Rete giù → lancia (si
+  // riprova come per l'audio); un file rifiutato si lascia, la voce parte.
+  function caricaAllegati(rec) {
+    var da = (rec.allegati || []).filter(function(a) { return !a.ref && a.blob; });
+    if (!da.length || typeof window.uploadAttachments !== 'function') return Promise.resolve();
+    return da.reduce(function(p, a) {
+      return p.then(function() {
+        return window.uploadAttachments(rec.sessionId, [{ blob: a.blob, name: a.name, mimeType: a.mime }]).then(function(r) {
+          a.ref = r[0]; delete a.blob;
+        }, function(e) {
+          var msg = (e && e.message) || '';
+          if (/network error/i.test(msg)) throw e;
+          a.scartato = true; delete a.blob;
+          toast('Not sent with the voice message: ' + a.name + ' (' + msg + ')', 'error');
+        });
+      });
+    }, Promise.resolve()).then(function() { return inviiSalva(rec).catch(function() {}); });
+  }
+  function rifAllegati(rec) {
+    return (rec.allegati || []).filter(function(a) { return a.ref; }).map(function(a) { return a.ref; });
   }
 
   function caricaInvio(rec, attempt) {
     var MAX = 3;
     var base = (typeof window.getServerUrl === 'function') ? (window.getServerUrl() || '') : '';
-    var form = new FormData();
-    form.append('prefix', rec.prefix || '');
-    form.append('file', rec.blob, 'dictation.' + fmtExt(rec.fmt));
     var headers = {};
     if (window.authToken) headers['Authorization'] = 'Bearer ' + window.authToken;
     var url = base + '/api/dictation/transcribe?language=auto&clipId=' + encodeURIComponent(rec.clipId) +
       '&sendTo=' + encodeURIComponent(rec.sessionId);
-    fetch(url, { method: 'POST', body: form, headers: headers }).then(function(res) {
+    caricaAllegati(rec).then(function() {
+      var form = new FormData();
+      form.append('prefix', rec.prefix || '');
+      var rif = rifAllegati(rec);
+      if (rif.length) form.append('attachments', JSON.stringify(rif));
+      form.append('file', rec.blob, 'dictation.' + fmtExt(rec.fmt));
+      return fetch(url, { method: 'POST', body: form, headers: headers });
+    }).then(function(res) {
       if (res.status === 202) return res.json();
       return res.text().then(function(t) {
         var e = new Error('HTTP ' + res.status + ' ' + t.slice(0, 120));
@@ -414,6 +533,7 @@
     }).catch(function(err) {
       LOG('invio: caricamento fallito', attempt + 1, err && err.message);
       if (err && err.definitivo) {
+        traccia('invio-rifiutato', { clipId: rec.clipId, esito: 'persa', byte: rec.blob && rec.blob.size, motivo: err.message });
         delete invii[rec.clipId];
         inviiTogli(rec.clipId);
         toast('Voice message not sent: ' + err.message, 'error');
@@ -424,6 +544,8 @@
         return;
       }
       // Resta salvato sul telefono: riparte alla prossima apertura dell'app.
+      traccia('invio-fallito', { clipId: rec.clipId, esito: 'in-attesa', byte: rec.blob && rec.blob.size,
+        tentativi: rec.tentativi || 1, motivo: (err && err.message) || 'rete' });
       delete invii[rec.clipId];
       toast('PC not reachable — the voice message will send when it is', 'warning');
     });
@@ -447,11 +569,18 @@
   function chiudiInvio(rec, j) {
     delete invii[rec.clipId];
     inviiTogli(rec.clipId);
-    if (j.sent === false && j.text) {
+    var rif = rifAllegati(rec);
+    if (j.sent === false && (j.text || rif.length)) {
       // La sessione non c'è più: il testo non si perde, va nel campo.
       resetPartialMarkersToCaret();
-      commitFinal(unisciTesto(rec.prefix, j.text));
+      if (j.text) commitFinal(unisciTesto(rec.prefix, j.text));
+      if (rif.length && typeof window.rimettiAllegati === 'function') window.rimettiAllegati(rif, true);
       toast('That chat is gone — the text is in the box', 'warning');
+    } else if (j.sent === false) {
+      toast('No words heard in that recording', 'warning'); // #k44g: niente parole = niente mandato, si dice
+    } else if (rif.length && typeof window.sganciaAllegati === 'function') {
+      // Ora sono nella storia della chat: il PC non deve più tenerli da parte.
+      window.sganciaAllegati(rif.map(function(r) { return r.path; }));
     }
     LOG('invio chiuso', rec.clipId, 'sent', j.sent);
   }
@@ -470,9 +599,12 @@
         if (!rec || !rec.clipId || invii[rec.clipId]) return;
         if (Date.now() - (rec.at || 0) > 24 * 60 * 60 * 1000 || (rec.tentativi || 0) >= INVII_MAX_TENTATIVI) {
           LOG('invio abbandonato', rec.clipId, 'tentativi', rec.tentativi);
+          traccia('copia-abbandonata', { clipId: rec.clipId, esito: 'persa', byte: rec.blob && rec.blob.size,
+            tentativi: rec.tentativi || 0, motivo: (Date.now() - (rec.at || 0) > 24 * 60 * 60 * 1000) ? 'più di 24 ore' : 'troppi tentativi' });
           inviiTogli(rec.clipId);
           return;
         }
+        if (rec.campo) { riprendiCampo(rec); return; }
         invii[rec.clipId] = true;
         leggiRisultatoInvio(rec.clipId).then(function(j) {
           if (j) { chiudiInvio(rec, j); return; }
@@ -484,6 +616,44 @@
       });
     }).catch(function(e) { LOG('invii illeggibili', e && e.message); })
       .then(function() { riprendendo = false; });
+  }
+
+  // Un vocale del microfono rimasto a metà (POST mai arrivata, app chiusa):
+  // stesso id, il testo torna nel campo della sessione aperta. Mai durante una
+  // presa nuova: i segnaposto del campo sono suoi.
+  function riprendiCampo(rec) {
+    if (state !== 'idle') return;
+    invii[rec.clipId] = true;
+    var fine = function(text, via) {
+      delete invii[rec.clipId];
+      inviiTogli(rec.clipId);
+      forgetPending();
+      if (state === 'idle') resetPartialMarkersToCaret();
+      commitFinal(text || '');
+      if ((text || '').trim()) toast('Recovered a voice message — it is in the box', 'info');
+      else toast('No words heard in an earlier recording', 'warning');
+      traccia('ripresa', { clipId: rec.clipId, via: via, chars: (text || '').length });
+    };
+    leggiRisultatoInvio(rec.clipId).then(function(j) {
+      if (j) { fine(j.text, 'ritiro'); return; }
+      rec.tentativi = (rec.tentativi || 0) + 1;
+      inviiSalva(rec).catch(function() {});
+      LOG('vocale ripreso', rec.clipId);
+      var base = (typeof window.getServerUrl === 'function') ? (window.getServerUrl() || '') : '';
+      var form = new FormData();
+      form.append('file', rec.blob, 'dictation.' + fmtExt(rec.fmt));
+      return fetch(base + '/api/dictation/transcribe?language=auto&clipId=' + encodeURIComponent(rec.clipId), {
+        method: 'POST', body: form, headers: { 'Authorization': 'Bearer ' + window.authToken }
+      }).then(function(res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }).then(function(json) {
+        fine((json && typeof json.text === 'string') ? json.text : '', 'ricaricata');
+      });
+    }).catch(function(e) {
+      delete invii[rec.clipId];
+      LOG('vocale ripreso: fallito', rec.clipId, e && e.message);
+    });
   }
 
   // Il tasto Invia durante la presa: preso PRIMA del suo gestore (input.js),
@@ -521,7 +691,6 @@
 
   var partialStart = 0;
   var partialEnd = 0;
-  var committedBase = '';
 
   // --- Helpers ---
   function toast(msg, kind) {
@@ -564,7 +733,6 @@
       : messageInput.value.length;
     partialStart = caret;
     partialEnd = caret;
-    committedBase = messageInput.value;
   }
 
   // --- Plugin detection ---
@@ -606,94 +774,6 @@
     return false;
   }
 
-  function onWsMessage(msg) {
-    if (!msg || !msg.type) return;
-    LOG('ws<-', msg.type, msg.text ? '"'+String(msg.text).slice(0,60)+'"' : (msg.message || ''));
-    if (msg.type === 'dictation_ready') {
-      sessionIdRemote = msg.sessionId || null;
-      // In webview mode, this is the cue to start the MediaRecorder stream.
-      if (mode === 'webview' && state === 'starting' && recorder && recorder.state === 'inactive') {
-        try {
-          recorder.start(500);
-          state = 'recording';
-          startMaxDurationTimer();
-          micBtn.classList.add('recording');
-          micBtn.title = 'Listening… tap to stop';
-        } catch(e) {
-          console.error('[dictation] recorder.start failed', e);
-          toast('Mic start failed');
-          hardStop();
-        }
-      }
-      // In native mode, recording is already underway — nothing to do on ready.
-    } else if (msg.type === 'dictation_partial') {
-      if (typeof msg.text === 'string') rewritePartial(msg.text);
-    } else if (msg.type === 'dictation_final') {
-      if (typeof msg.text === 'string') commitFinal(msg.text);
-      if (state === 'stopping') {
-        stopProgressTicker();
-        lastClipBlob = null; // success — safe to drop the retained clip
-        finalizeStop();
-      }
-    } else if (msg.type === 'dictation_error') {
-      if (state === 'stopping' && autoRetryClip()) return;
-      stopProgressTicker();
-      saveClipToDisk('server-error');
-      toast('Voice: ' + (msg.message || 'error') + ' — audio saved to disk', 'error');
-      hardStop();
-    }
-  }
-
-  function patchWs() {
-    var installed = null;
-    function install() {
-      if (!window.ws) return;
-      if (installed === window.ws) return;
-      installed = window.ws;
-      var prev = window.ws.onmessage;
-      window.ws.onmessage = function(event) {
-        if (prev) prev.call(window.ws, event);
-        try {
-          var m = JSON.parse(event.data);
-          if (m && typeof m.type === 'string' && m.type.indexOf('dictation_') === 0) {
-            onWsMessage(m);
-          }
-        } catch(e) {}
-      };
-      var prevClose = window.ws.onclose;
-      window.ws.onclose = function(event) {
-        if (prevClose) prevClose.call(window.ws, event);
-        // Dictation transcription now runs over an independent HTTP POST, so a
-        // chat-socket close must NOT abort an in-flight transcription (that was
-        // the old bug: a socket hiccup killed the dictation and lost the audio).
-        // Deliberately do nothing here.
-      };
-    }
-    install();
-    // [2026-09-22 BATTERIA] Prima: `setInterval(install, 1000)` — ogni secondo,
-    // PER SEMPRE, senza nessuna condizione d'uscita. Non bussa al server (legge
-    // solo window.ws e riattacca il gestore quando ws.js sostituisce il socket),
-    // ma è comunque un risveglio al secondo tutta la notte: su Android la
-    // WebView congela i timer in pausa MA NON mentre suona l'audio, che è
-    // proprio la notte del proprietario con l'audiolibro acceso.
-    // A schermo spento non c'è niente da riattaccare: la dettatura la fa partire
-    // il proprietario, e per farlo lo schermo deve essere acceso. Il battito fa un giro
-    // immediato appena si torna visibili, quindi il gestore è già installato
-    // prima che lui possa toccare il tasto.
-    if (window.Battito && typeof window.Battito.ogni === 'function') {
-      // [2026-11-10 BATTERIA ] 1 s → 5 s: il server non manda più
-      // messaggi dictation_* sul socket dal 12/10 (la dettatura passa da
-      // POST /api/dictation/transcribe), quindi un riattacco più lento non
-      // perde niente; era solo un risveglio al secondo a schermo acceso.
-      window.Battito.ogni('dettatura-riattacco', 5000, install, { subitoAllAvvio: false });
-    } else {
-      // Nessun ripiego su setInterval: sarebbe la seconda meccanica che questo
-      // lavoro toglie. Si grida e si resta col solo install() già fatto sopra.
-      console.error('[DICT] battito.js non caricato: il riattacco al socket non gira. ' +
-        'Controlla l\'ordine degli script in public/index.html.');
-    }
-  }
-
   // --- base64 -> ArrayBuffer ---
   function base64ToArrayBuffer(b64) {
     var bin = atob(b64);
@@ -715,10 +795,10 @@
     } catch(e) {}
   }
 
-  // [2026-11-10 ] Pagina nuova = nessuna registrazione viva in QUESTA
+  // [2026-11-10 #vp88] Pagina nuova = nessuna registrazione viva in QUESTA
   // pagina. Ma la pagina si ricarica da sola (ritorno del PC dalla copia
   // offline in modalita.js, hash nuovo dopo una consegna e riavvio del server
-  // in ws.js, OfflineBridge che ricarica dopo un errore): se succede a metà
+  // in ws.js e riavvio.js, OfflineBridge che ricarica dopo un errore): se succede a metà
   // presa, lo stato JS muore e nessuno chiama più AndroidMic.stop → MicService
   // resta in primo piano per sempre («app attive» di Samsung in sottofondo).
   // Il registratore nativo invece SOPRAVVIVE al ricaricamento (il plugin vive
@@ -744,7 +824,6 @@
       LOG('avvio: registrazione nativa ancora viva -> adottata');
       mode = 'native';
       state = 'recording';
-      autoRetried = false;
       startSessionId = null;   // la pagina di prima non l'ha detto: vale quella aperta
       notifyDictationState(true);
       // MicService NON si riaccende qui: è già acceso dalla pagina di prima, e
@@ -784,10 +863,16 @@
     } catch(e) {
       micService(false);
       console.error('[dictation] startRecording failed', e);
+      traccia('avvio-fallito', { motivo: (e && e.message) || 'sconosciuto' });
       toast('Mic start failed: ' + (e && e.message ? e.message : 'unknown'), 'error');
       audioFocusAbandon();
       state = 'idle';
       micBtn.classList.remove('starting');
+      return;
+    }
+    if (state !== 'starting') { // Send toccato mentre si accendeva: già chiusa, il registratore non resta acceso
+      try { await VR.stopRecording(); } catch (e) {}
+      micService(false);
       return;
     }
 
@@ -813,6 +898,8 @@
     } catch(e) {
       micService(false);
       console.error('[dictation] stopRecording failed', e);
+      traccia('stop-fallito', { esito: 'persa', motivo: (e && e.message) || 'sconosciuto',
+        ms: recordStartTs ? (Date.now() - recordStartTs) : 0, sessione: String(startSessionId || '').slice(0, 8) });
       toast('Mic stop failed: ' + (e && e.message ? e.message : 'unknown'), 'error');
       audioFocusAbandon();
       finalizeStop();
@@ -823,6 +910,8 @@
     var v = result && result.value ? result.value : null;
     LOG('native: stop result', v ? ('mime=' + v.mimeType + ' bytes=' + (v.recordDataBase64 ? v.recordDataBase64.length : 0) + ' ms=' + v.msDuration) : 'null');
     if (!v || !v.recordDataBase64) {
+      traccia('nessun-audio', { esito: 'persa', motivo: v ? 'registrazione vuota' : 'nessun risultato dal registratore',
+        ms: recordStartTs ? (Date.now() - recordStartTs) : 0, sessione: String(startSessionId || '').slice(0, 8) });
       toast('No audio captured', 'error');
       finalizeStop();
       return;
@@ -845,6 +934,7 @@
       nativeBlob = new Blob([buf], { type: mime });
     } catch(e) {
       console.error('[dictation] decode audio failed', e);
+      traccia('decodifica-fallita', { esito: 'persa', motivo: (e && e.message) || 'sconosciuto', byte: v.recordDataBase64.length });
       toast('Upload failed: ' + (e && e.message ? e.message : 'unknown'), 'error');
       finalizeStop();
       return;
@@ -916,8 +1006,7 @@
     // or transcribe live. On stop we ship it as ONE blob for a single pass —
     // the same one-shot model the native phone path already uses. This is what
     // the owner asked for: mic-on = record only, mic-off = transcribe everything in
-    // one go. It also removes the tail-cut caused by racing `dictation_stop`
-    // against in-flight streamed chunks.
+    // one go.
     recordedChunks = [];
     recorder.ondataavailable = function(ev) {
       if (ev.data && ev.data.size) recordedChunks.push(ev.data);
@@ -974,6 +1063,8 @@
     } catch(e) {}
     recordedChunks = [];
     if (!blob || !blob.size) {
+      traccia('nessun-audio', { esito: 'persa', motivo: 'registrazione vuota',
+        ms: recordStartTs ? (Date.now() - recordStartTs) : 0, sessione: String(startSessionId || '').slice(0, 8) });
       toast('No audio captured', 'error');
       finalizeStop();
       return;
@@ -997,26 +1088,12 @@
     sendClip(lastClipBlob, lastClipFmt, 0);
   }
 
-  // On a transport drop mid-transcription (socket died before `final`), re-ship the
-  // buffered clip ONCE automatically instead of only saving it for a manual retry.
-  // Visible to the user ("riprovo…") so nothing happens silently. Returns false (so
-  // the caller runs its save-and-give-up path) if we've already retried or have no clip.
-  function autoRetryClip() {
-    if (autoRetried || !lastClipBlob || !lastClipBlob.size) return false;
-    autoRetried = true;
-    stopProgressTicker();
-    finalizeStop();            // back to idle so reshipClip's state guard passes
-    toast('Connection lost during transcription — retrying…', 'warning');
-    setTimeout(reshipClip, 800);
-    return true;
-  }
-
   // --- Common ---
   function finalizeStop() {
+    if (invioSospeso) rimettiNelCampo();
     clearMaxDurationTimer();
     teardownStream();
     recorder = null;
-    sessionIdRemote = null;
     state = 'idle';
     // Restart guard: dictation over — the server may bounce freely again.
     try { notifyDictationState(false); } catch(e) {}
@@ -1034,7 +1111,6 @@
       audioFocusAbandon();
       micService(false);
     }
-    sendJson({ type: 'dictation_stop' });
     finalizeStop();
   }
 
@@ -1081,10 +1157,10 @@
     // No chat-socket requirement anymore: recording is local and transcription is
     // an independent HTTP POST. If the network is down at stop time, the clip is
     // saved to disk (never lost) and can be retried.
-    autoRetried = false;
     startSessionId = window.activeSessionId || null;
     notifyDictationState(true);
     var VR = getVoiceRecorder();
+    traccia('presa', { sessione: String(startSessionId || '').slice(0, 8) });
     if (VR) {
       mode = 'native';
       await startNative(VR);
@@ -1107,7 +1183,11 @@
   function onMicTap(e) {
     if (e) { e.preventDefault(); e.stopPropagation(); }
     if (state === 'idle') startDictation();
-    else if (state === 'recording' || state === 'starting') stopDictation();
+    // [22/12/2026 #k44g] Secondo tocco mentre si accende: non conta. Lo stop arrivava prima della partenza,
+    // il registratore lo rifiutava e la nota detta dopo andava persa.
+    else if (state === 'starting') return;
+    else if (state === 'recording') stopDictation();
+    else toast('Still transcribing — one moment', 'info'); // #k44g: prima il tocco era muto
   }
 
   function claimMicButton() {
@@ -1121,11 +1201,10 @@
   setTimeout(claimMicButton, 1500);
   setTimeout(claimMicButton, 3000);
 
-  patchWs();
   riconciliaMicAllAvvio();
   document.addEventListener('click', catturaInvia, true);
   document.addEventListener('visibilitychange', function() {
-    if (document.visibilityState === 'visible') riprendiInvii();
+    if (document.visibilityState === 'visible') { riprendiInvii(); mandaTracce(); }
   });
 
   // Ritiro all'avvio: aspetta di avere il gettone d'accesso, poi chiede una
@@ -1134,7 +1213,7 @@
     var tries = 0;
     (function attempt() {
       tries++;
-      if (window.authToken) { recoverPendingClip(); riprendiInvii(); return; }
+      if (window.authToken) { recoverPendingClip(); riprendiInvii(); mandaTracce(); return; }
       if (tries < 20) setTimeout(attempt, 1000);
     })();
   })();

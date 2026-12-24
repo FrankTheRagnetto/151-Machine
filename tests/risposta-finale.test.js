@@ -1,5 +1,5 @@
 'use strict';
-// [2026-10-01] il proprietario: «muri di testo, non capisco cosa sto guardando» →
+// [2026-10-01] Il proprietario: «muri di testo, non capisco cosa sto guardando» →
 // «sì, solo la risposta finale». Prova PURA dello stream-handler vero: il
 // testo prima dell'ultimo strumento va in `steps`, la risposta è solo il
 // pezzo dopo; il testo dei sotto-agenti non entra; senza strumenti non cambia
@@ -48,8 +48,8 @@ const U = (n) => ({ type: 'tool_use', id: 'tu' + n, name: 'Bash', input: {} });
   }
   // (B) niente strumenti: identico a prima
   {
-    const { done } = await run([A([T('Ciao Anna.')]), { type: 'result', result: 'Ciao Anna.' }]);
-    check(done.fullResponse === 'Ciao Anna.' && done.steps.length === 0, '(B) risposta semplice invariata');
+    const { done } = await run([A([T('Ciao Ada.')]), { type: 'result', result: 'Ciao Ada.' }]);
+    check(done.fullResponse === 'Ciao Ada.' && done.steps.length === 0, '(B) risposta semplice invariata');
   }
   // (C) il turno finisce con uno strumento: risposta = ultimo testo
   {

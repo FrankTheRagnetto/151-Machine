@@ -49,20 +49,6 @@
     return fetch(url, merged);
   }
 
-  // ── Z: read z-index tokens for JS that must set z-index inline ──
-  function readZ(name, fallback) {
-    try {
-      var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      var n = parseInt(v, 10);
-      return isNaN(n) ? fallback : n;
-    } catch (e) { return fallback; }
-  }
-  var Z = {
-    get overlay() { return readZ('--z-overlay', 50); },
-    get modal() { return readZ('--z-modal', 100); },
-    get toast() { return readZ('--z-toast', 200); }
-  };
-
   // ── showModal: kit-styled overlay, Esc + backdrop close ──
   // opts: { title, bodyHtml | bodyEl, buttons:[{label, variant, onClick}] }
   // Returns { close(result) }.
@@ -163,8 +149,6 @@
     showModal: showModal,
     confirm: confirm,
     toast: toast,
-    escapeHtml: escapeHtml,
-    authFetch: authFetch,
-    Z: Z
+    authFetch: authFetch
   };
 })();

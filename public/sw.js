@@ -30,24 +30,51 @@ const SHELL_ASSETS = [
   '/index.html',
   '/manifest.json',
   '/icon.svg',
-  '/css/main.css',
+  '/css/base.css',
+  '/css/sessioni.css',
+  '/css/barra-alta.css',
+  '/css/chat.css',
+  '/css/scrittura.css',
+  '/css/chat-finestre.css',
+  '/css/pannelli-accesso.css',
+  '/css/barra-alta-telefono.css',
   '/purify.min.js',
   '/marked.min.js',
   // battito.js: prerequisito duro di topbar.js (e di dictation.js). Se il guscio
   // si apre offline senza di lui la barra di stato resta ferma, quindi sta nella
   // lista esattamente come i moduli che lo usano.
   '/js/battito.js',
+  '/js/proprietario.js',
   '/js/per-utente.js',
   '/js/core.js',
   '/js/pezzo-bottoni.js',
   '/js/chat.js',
+  '/js/chat-chiavi.js',
   '/js/ws.js',
+  '/js/ws-sessioni.js',
+  '/js/ws-risposta.js',
+  '/js/ws-ritorno.js',
+  '/js/riavvio.js',
+  '/js/chat-avvisi.js',
+  '/js/chiede-all-utente.js',
   '/js/sessions.js',
+  '/js/sessioni-lista.js',
+  '/js/sessioni-launcher.js',
+  '/js/sessioni-cestino.js',
   '/js/input.js',
   '/js/auth.js',
   '/js/ui.js',
   '/js/init.js',
   '/js/topbar.js',
+  '/js/uso-claude.js',
+  // #98fa 15/12/2026: questi sei la pagina li carica ma la lista li aveva persi (offline
+  // nel browser: niente UI.confirm, modalità, dettatura). Ora la tiene tests/sw-guscio.test.js.
+  '/css/ui-kit.css',
+  '/js/ui-kit.js',
+  '/js/origin-badge.js',
+  '/js/sudo-telefono.js',
+  '/js/modalita.js',
+  '/js/dictation.js',
 ];
 
 // Bypass patterns — if any of these match, the SW MUST defer entirely
@@ -140,8 +167,10 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       } catch (err) {
-        // Network failure — fall back to cached shell.
-        const cached = (await cache.match(url.pathname)) || (await cache.match('/'));
+        // Network failure — fall back to cached shell. The page stands in only for a navigation:
+        // HTML with status 200 in place of a missing .css/.js counts as loaded, no `error` fires and
+        // the page stays undressed (#mk2e, tests/fogli-al-ritorno.test.js).
+        const cached = (await cache.match(url.pathname)) || (req.mode === 'navigate' && await cache.match('/'));
         if (cached) return cached;
         // Give up — let the browser show its native error.
         throw err;

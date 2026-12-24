@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gate for tools/deploy.sh readiness_of() (round #2 fix, 2026-08-16).
+# Gate for tools/deploy.sh readiness_of() (Director #2 fix, 2026-08-16).
 # Contract: EXACTLY one line of output, always. On any endpoint failure
 # (unreachable, 401, non-JSON, missing 'ready' key), print "ready" so the
 # guard proceeds. On a real payload with ready:false, print "busy rec=… tx=…".

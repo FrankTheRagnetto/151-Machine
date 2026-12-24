@@ -39,10 +39,15 @@ function prune() {
 }
 
 /** Client said it started (active=true, heartbeats) or stopped (false) recording. */
+// Ritorna true quando lo stato CAMBIA (accesa/spenta), false sul battito dei 30 s:
+// il ws-handler lo scrive nel log, così una presa lascia un segno anche se il
+// vocale poi non arriva mai (22/11/2026).
 function noteRecording(ws, active) {
-  if (!ws) return;
+  if (!ws) return false;
+  const era = recorders.has(ws);
   if (active) recorders.set(ws, Date.now());
   else recorders.delete(ws);
+  return era !== !!active;
 }
 
 /** WS connection closed — whatever it was recording is gone with it. */

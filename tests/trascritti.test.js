@@ -1,5 +1,5 @@
 'use strict';
-// — l'archivio dei trascritti completi (server/trascritti.js).
+// #82cw — l'archivio dei trascritti completi (server/trascritti.js).
 // Prova, su dati inventati al volo in una cartella usa-e-getta:
 //   A. la copia è SENZA PERDITE: decompressa è identica byte per byte, immagini comprese;
 //   B. una sorgente invariata non si ricopia; una cambiata sì;
@@ -13,6 +13,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { testoSessionManager } = require('./fixtures/session-manager-testo'); // #98fa: session-manager e le sue parti
 const zlib = require('zlib');
 const { spawnSync } = require('child_process');
 const T = require('../server/trascritti');
@@ -100,11 +101,11 @@ try {
   });
 
   prova('F. cancellare una sessione avvia la copia completa del suo trascritto', () => {
-    const sm = fs.readFileSync(path.join(__dirname, '..', 'server', 'session-manager.js'), 'utf-8');
+    const sm = testoSessionManager();
     const corpo = sm.slice(sm.indexOf('  trashAndClose(id) {'), sm.indexOf('  _renderTranscript(s) {'));
     assert.ok(/archiviaInSottofondo\(session\.claudeSessionId\)/.test(corpo), 'trashAndClose deve chiamare archiviaInSottofondo');
     assert.ok(corpo.indexOf('_writeTrash(session)') < corpo.indexOf('archiviaInSottofondo'), 'dopo la copia leggera');
-    const idx = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.js'), 'utf-8');
+    const idx = require('./fixtures/server-testo').serverTesto();
     assert.ok(/archiviaInSottofondo\(\), 6 \* 60 \* 60 \* 1000\)/.test(idx), 'giro ogni 6 ore');
   });
 
@@ -119,7 +120,7 @@ try {
     const arch = path.join(casa, '.local', 'share', 'the-151-machine', 'trascritti');
     const dest = path.join(arch, '-home-y', 'sess-z.jsonl.zst');
     const log = path.join(arch, 'archivia.log');
-    assert.ok(!arch.includes('.151machine'), 'mai dentro la cartella del backup notturno');
+    assert.ok(!arch.includes('.151machine'), 'mai dentro la cartella che va in chiaro sulla copia fuori casa');
     const fine = Date.now() + 15000;
     while (Date.now() < fine && !(fs.existsSync(log) && /nuove 1/.test(fs.readFileSync(log, 'utf-8')))) spawnSync('sleep', ['0.2']);
     assert.ok(fs.existsSync(dest), 'copia nata dal processo a parte: ' + (fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : 'nessun log'));

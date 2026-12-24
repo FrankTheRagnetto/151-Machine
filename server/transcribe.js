@@ -73,8 +73,8 @@ function postToWhisper(filePath, language) {
         'Content-Type': `multipart/form-data; boundary=${boundary}`,
         'Content-Length': body.length,
       },
-      // Live dictation now flows through this path (server/index.js
-      // /api/dictation/transcribe). the owner dictates up to ~1h in one clip; whisper
+      // Live dictation now flows through this path (server/rotte-dettatura.js
+      // /api/dictation/transcribe). The owner dictates up to ~1h in one clip; whisper
       // on CPU can take many minutes on a long clip, so the socket timeout must be
       // generous or a long clip is killed mid-transcription. Env-tunable.
       timeout: parseInt(process.env.WHISPER_HTTP_TIMEOUT_MS, 10) || 60 * 60 * 1000,

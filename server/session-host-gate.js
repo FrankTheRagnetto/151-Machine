@@ -27,9 +27,14 @@
 const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_POLL_MS = 250;
 
-async function waitForDaemon({ timeoutMs = DEFAULT_TIMEOUT_MS, pollIntervalMs = DEFAULT_POLL_MS } = {}) {
-  if (process.env.USE_SESSION_HOST !== '1') return;
+async function waitForDaemon(opzioni) {
+  if (process.env.USE_SESSION_HOST === '1') await aspettaDemone(opzioni);
+  // #ggs8: quali CLI sono ancora vivi si sa prima di aprire la porta; ripresa-al-riavvio.js
+  // li riaggancia tutti insieme, senza un momento in cui una sessione sembri ferma.
+  if (process.env.USE_SDK_ENGINE === '1' && process.env.USE_CLI_CUSTODE === '1') await require('./sdk-engine').preparaCustode();
+}
 
+async function aspettaDemone({ timeoutMs = DEFAULT_TIMEOUT_MS, pollIntervalMs = DEFAULT_POLL_MS } = {}) {
   const { getClient } = require('./session-host-client');
   const client = getClient();
   const deadline = Date.now() + timeoutMs;

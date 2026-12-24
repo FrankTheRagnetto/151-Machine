@@ -1,7 +1,7 @@
 {
   "name": "151-machine-app",
   "version": "1.0.0",
-  "description": "The 151 Machine — Android app (Capacitor)",
+  "description": "The 151 Machine — app Android",
   "private": true,
   "dependencies": {
     "@capacitor/android": "^7.0.0",
@@ -16,7 +16,10 @@
     "@capacitor/splash-screen": "^8.0.1",
     "@capacitor/status-bar": "^8.0.2",
     "@capawesome/capacitor-file-picker": "^8.0.2",
-    "@capgo/capacitor-native-biometric": "^7.6.0",
     "capacitor-voice-recorder": "^7.0.6"
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "@babel/runtime": "^7.26.10"
   }
 }

@@ -3,18 +3,17 @@
 /**
  * M9 · pezzo 4 — orphan attachment sweep (boot-time).
  *
- * A server restart mid-upload can leave a PARTIAL file in
- * <attachments_dir>/<sid>/ (multer streams straight to the final path; a
- * process kill skips multer's own error-cleanup). Left alone these truncated
- * files masquerade as attachments and bloat disk.
+ * Files that no session references pile up in <attachments_dir>/<sid>/:
+ * uploads attached and never sent, and uploads abandoned half-way
+ * (carico-<id>.part, see rotte-chat.js). Left alone they bloat disk.
  *
  * SAFE by construction: an attachment can only be referenced in a session's
  * history AFTER its upload fully succeeded (the client awaits the upload
  * response before sending the chat message). So any file NOT referenced by any
- * session history is either a partial orphan or a completed-but-never-sent
- * upload — and in BOTH cases the client still holds the local blob and
- * re-uploads on the next send. Therefore deleting unreferenced files loses
- * nothing. Files referenced in history (incl. interrupted turns queued for
+ * session history is a completed-but-never-sent upload — the client still
+ * holds the local blob and re-uploads on the next send — or a half-way upload,
+ * kept for a day so the phone can resume it. Therefore deleting unreferenced
+ * files loses nothing. Files referenced in history (incl. interrupted turns queued for
  * auto-resume, whose user message is already in history) are always kept.
  *
  * PC-ONLY: the caller must gate this to the box with the local CLI. On the Pi
@@ -25,6 +24,9 @@
 
 const fs = require('fs');
 const path = require('path');
+
+const CARICO_IN_CORSO = /^carico-[A-Za-z0-9_-]+\.part$/;
+const CARICO_VIVO_MS = 24 * 60 * 60 * 1000;
 
 function collectReferencedPaths(manager, trashDir, draftPaths) {
   const referenced = new Set();
@@ -82,9 +84,15 @@ function collectReferencedPaths(manager, trashDir, draftPaths) {
 }
 
 /**
+ * fs12-G1 (12/12): `soloCartelle` (Set di nomi <sid>) limita il giro a quelle
+ * cartelle e `togliVuote` toglie una cartella rimasta vuota. Li usa la
+ * scadenza del cestino (cestino-scadenza.js) a server acceso: tocca SOLO le
+ * cartelle delle sessioni appena scadute (morte da 30 giorni, nessun upload in
+ * corso), con la STESSA regola «non citato da nessuno ⇒ via». Senza i due
+ * parametri il giro è identico a prima (quello dell'avvio).
  * @returns {{ removed: number, bytes: number }}
  */
-function sweepOrphans({ manager, attachmentsDir, trashDir, draftPaths }) {
+function sweepOrphans({ manager, attachmentsDir, trashDir, draftPaths, soloCartelle, togliVuote }) {
   const result = { removed: 0, bytes: 0 };
   if (!attachmentsDir || !fs.existsSync(attachmentsDir)) return result;
 
@@ -100,6 +108,7 @@ function sweepOrphans({ manager, attachmentsDir, trashDir, draftPaths }) {
 
   for (const sidEnt of sidDirs) {
     if (!sidEnt.isDirectory()) continue;
+    if (soloCartelle && !soloCartelle.has(sidEnt.name)) continue;
     const sidDir = path.join(attachmentsDir, sidEnt.name);
     let files;
     try {
@@ -111,12 +120,19 @@ function sweepOrphans({ manager, attachmentsDir, trashDir, draftPaths }) {
       if (referenced.has(abs)) continue; // in-use — never touch
       try {
         const st = fs.statSync(abs);
+        // [#4g5t] Un file che sta ancora salendo a pezzi (rotte-chat.js) non è un orfano: dopo
+        // un riavvio il telefono riprende da lì. Fermo da un giorno, nessuno lo riprende più.
+        if (CARICO_IN_CORSO.test(fEnt.name) && Date.now() - st.mtimeMs < CARICO_VIVO_MS) continue;
         fs.rmSync(abs, { force: true });
         result.removed += 1;
         result.bytes += st.size || 0;
       } catch (e) {
         console.error('[ATTACH-CLEANUP] rm failed for', abs, e.message);
       }
+    }
+    if (togliVuote) {
+      // rmdirSync fallisce da sé se dentro c'è ancora qualcosa: mai ricorsivo.
+      try { if (fs.readdirSync(sidDir).length === 0) fs.rmdirSync(sidDir); } catch { /* resta */ }
     }
   }
   return result;

@@ -3,6 +3,7 @@
  *
  * Exposes lightweight, async-only endpoints for the client top bar:
  *   GET /api/status/claude-cli-usage  → percentuali 5h / 7d lette dalla CLI
+ *   PATCH /api/status/claude-plan     → il piano scelto dal proprietario (#pl13)
  *
  * All routes gated by the caller-supplied auth middleware.
  *
@@ -12,11 +13,11 @@
  */
 
 const express = require('express');
-const { getClaudeCliUsage } = require('./claude-cli-usage');
+const { getClaudeCliUsage, savePlan, PLANS } = require('./claude-cli-usage');
 
 // [2026-10-12] CLAUDE_BIN_PATH e LAPTOP_BASE tolti: servivano solo alla Machine
 // sul Pi (senza CLI) per chiedere al PC i limiti della CLI. Il Pi non ha più la
-// Machine.
+// Machine (il proprietario, 12/10).
 
 // [2026-09-10] DAILY_LOG_DIR + todayStamp() tolti insieme alla rotta
 // GET /api/status/daily-log: la cartella cercata era `C--Users-The-151-User`,
@@ -66,13 +67,23 @@ function createStatusRouter({ requireAuth }) {
   //     headers of /api/oauth/usage (zero token cost). The PC fetches it
   //     directly (it has the claude binary + credentials). [2026-10-12] The
   //     Pi path (proxy to the laptop) is gone with the Machine on the Pi.
-  router.get('/api/status/claude-cli-usage', gate, async (_req, res) => {
+  //     ?fresh=1 (#pf82): the counter was tapped, skip the cache if allowed.
+  router.get('/api/status/claude-cli-usage', gate, async (req, res) => {
     try {
-      const data = await getClaudeCliUsage();
+      const data = await getClaudeCliUsage({ fresh: req.query.fresh === '1' });
       return res.json(data);
     } catch (e) {
       return res.json({ error: 'fetch-failed', detail: e && e.message });
     }
+  });
+
+  // 6c. #pl13 (13/12/2026): the plan the owner picked in the usage popup
+  //     (pro | max | ultra). The page then shows only that plan's windows.
+  router.patch('/api/status/claude-plan', gate, (req, res) => {
+    const plan = req.body && req.body.plan;
+    if (!PLANS.includes(plan)) return res.status(400).json({ error: 'bad-plan', plans: PLANS });
+    if (!savePlan(plan)) return res.status(500).json({ error: 'not-saved' });
+    return res.json({ plan });
   });
 
   // [2026-09-22] Tolta la rotta 7, GET /api/widget-status. Era pubblica, SENZA

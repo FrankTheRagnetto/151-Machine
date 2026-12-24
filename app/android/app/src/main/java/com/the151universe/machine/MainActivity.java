@@ -33,15 +33,15 @@ public class MainActivity extends BridgeActivity {
     private OfflineBridge offline;
 
     /**
-     * [24/12/2026] La mossa che fa nascere la PROSSIMA Activity (vedi passa).
+     * [24/12/2026 #qta7] La mossa che fa nascere la PROSSIMA Activity (vedi passa).
      * Statica: sopravvive a recreate(), muore col processo; si legge una volta sola,
      * quindi ogni avvio vero riparte dal PC principale.
      */
     private static SceltaHost.Mossa passaggio = null;
     /**
-     * [24/12/2026] La finestra ha disegnato il suo primo fotogramma e il logo
+     * [24/12/2026 #qta7] La finestra ha disegnato il suo primo fotogramma e il logo
      * d'avvio è andato via. Un recreate() PRIMA lascia il logo di Android sopra l'app
-     * per sempre (visto su un telefono vero: pagina della riserva caricata, schermo fermo sul
+     * per sempre (visto sull'A52s: pagina della riserva caricata, schermo fermo sul
      * logo): la mossa arrivata troppo presto aspetta in `mossaInAttesa`.
      */
     private boolean finestraPronta = false;
@@ -51,7 +51,7 @@ public class MainActivity extends BridgeActivity {
     private boolean micAcceso = false;
 
     /**
-     * [24/12/2026] L'app con l'indirizzo di fabbrica finto (quella pubblica):
+     * [24/12/2026 #mp7v] L'app con l'indirizzo di fabbrica finto (quella pubblica):
      * il PC lo sceglie chi la usa (IndirizzoScelto, SchermoIndirizzo). Con un
      * indirizzo di fabbrica vero resta tutto false e niente di questo gira.
      */
@@ -68,17 +68,17 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // [01/12/2026] La sonda del PC parte PRIMA di super.onCreate: lavora
+        // [01/12/2026 #ta01] La sonda del PC parte PRIMA di super.onCreate: lavora
         // mentre Capacitor monta la WebView. Dentro super.onCreate Capacitor
         // chiede già la prima pagina; installa() la fa ripartire col nostro client.
-        // [24/12/2026] L'indirizzo della riserva sta solo in capacitor.config.json.
+        // [24/12/2026 #qta7] L'indirizzo della riserva sta solo in capacitor.config.json.
         String urlPc = null, urlRiserva = null;
         try {
             CapConfig cfg = CapConfig.loadDefault(this);
             urlPc = cfg.getServerUrl();
             urlRiserva = cfg.getPluginConfiguration("Riserva").getString("url");
         } catch (Exception ignored) {}
-        // [24/12/2026] Indirizzo di fabbrica finto: vale quello scelto da chi usa
+        // [24/12/2026 #mp7v] Indirizzo di fabbrica finto: vale quello scelto da chi usa
         // l'app; se manca (primo avvio) o va cambiato, la schermata e nient'altro.
         if (IndirizzoScelto.segnaposto(urlPc)) {
             final String fabbrica = urlPc;
@@ -122,6 +122,7 @@ public class MainActivity extends BridgeActivity {
         requestNeededPermissions();
         enableWebViewMicPermission();
         installAudioFocusBridge();
+        installApriBridge();
         installMicBridge();
         installUpdaterBridge();
         // BATTERY ROUND 2026-08-16 — the Doze-exemption request is gone
@@ -132,13 +133,13 @@ public class MainActivity extends BridgeActivity {
         // it must be revoked by hand in Android settings (see projects/phone.md).
     }
 
-    /** [24/12/2026] Con la schermata dell'indirizzo a schermo non nasce nessun Bridge: niente pagina, niente ponti. */
+    /** [24/12/2026 #mp7v] Con la schermata dell'indirizzo a schermo non nasce nessun Bridge: niente pagina, niente ponti. */
     @Override
     protected void load() {
         if (!chiedeIndirizzo) super.load();
     }
 
-    /** L'indirizzo in uso l'ha scelto chi usa l'app ? */
+    /** L'indirizzo in uso l'ha scelto chi usa l'app (#mp7v)? */
     boolean indirizzoScelto() { return indirizzoScelto; }
 
     /** Dalla pagina («PC not reachable» → Change address): riapre la schermata. Solo se l'indirizzo è scelto. */
@@ -150,7 +151,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * La config di sempre con un altro server.url [24/12/2026]. Dal JSON e non
+     * La config di sempre con un altro server.url [24/12/2026 #qta7]. Dal JSON e non
      * da CapConfig.Builder: il Builder ha altri valori di partenza (initialFocus
      * false) e ogni opzione aggiunta al file andrebbe ricopiata qui a mano.
      */
@@ -166,7 +167,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Cambia l'host dell'app intera [24/12/2026]. Capacitor lega all'indirizzo,
+     * Cambia l'host dell'app intera [24/12/2026 #qta7]. Capacitor lega all'indirizzo,
      * nel costruttore del Bridge, le origini ammesse del ponte (setAllowedOriginRules →
      * MessageHandler) e lo script d'avvio (addDocumentStartJavaScript): un loadUrl
      * verso un altro host resterebbe senza plugin. recreate() fa un'Activity nuova
@@ -191,6 +192,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        Casa.appAperta(this);                        // i pezzi di casa, se questa copia li ha (Casa.java)
         if (offline != null) offline.onResume();
         // If the user just came back from granting "install unknown apps", the
         // APK is already downloaded — resume the install instead of re-downloading.
@@ -199,7 +201,7 @@ public class MainActivity extends BridgeActivity {
         // service here any more. Holding the process + CPU awake whenever the app
         // was merely OPEN is what kept the phone hot and flattened the battery
         // overnight. Foreground now plays by normal Android rules; on return the
-        // web side re-attaches by itself (public/js/ws.js → wsOnResume).
+        // web side re-attaches by itself (public/js/ws-ritorno.js → wsOnResume).
         keepWebViewTimersRunning();
     }
 
@@ -281,7 +283,7 @@ public class MainActivity extends BridgeActivity {
         // (3) Fallback path: <a download> / any WebView-initiated download.
         try {
             webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, length) -> {
-                if (offline.suRiserva()) return;   // l'APK arriva solo dal principale 
+                if (offline.suRiserva()) return;   // l'APK arriva solo dal principale (#qta7)
                 if (isApkUrl(url) || "application/vnd.android.package-archive".equals(mimeType)) {
                     updater.start(url);
                 }
@@ -380,6 +382,31 @@ public class MainActivity extends BridgeActivity {
      * Inject window.AndroidAudioFocus.{request,abandon}() into the WebView
      * so dictation.js can duck other media while recording.
      */
+    /**
+     * window.AndroidApri.app("<package>") — #ca07 (07/12): dal «TODAY
+     * MISSES» del calendario il tocco apre l'app che riempie il buco (151
+     * Health, Obsidian…). Torna false se l'app non c'è: il client allora apre
+     * la pagina di oggi. Nessun dato, nessun permesso nuovo.
+     */
+    private void installApriBridge() {
+        getBridge().getWebView().addJavascriptInterface(new ApriJsBridge(), "AndroidApri");
+    }
+
+    public class ApriJsBridge {
+        @JavascriptInterface
+        public boolean app(String pacchetto) {
+            try {
+                Intent i = getPackageManager().getLaunchIntentForPackage(pacchetto);
+                if (i == null) return false;
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
     private void installAudioFocusBridge() {
         WebView webView = getBridge().getWebView();
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -433,7 +460,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Solo ciò che l'app usa davvero:
+     * Solo ciò che l'app usa davvero (13/10/2026, il proprietario: «non serve più l'app mega totale»):
      * il microfono per la dettatura (dictation.js) e, da Android 13, le notifiche.
      * Già concessi → Android non chiede niente.
      */

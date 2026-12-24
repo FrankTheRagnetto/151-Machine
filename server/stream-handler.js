@@ -2,21 +2,35 @@
 
 const path = require('path');
 const fs = require('fs');
-// Hook point: return true when an external Stop hook discarded the last reply
-// (the reply is then folded into a grey line). No such hook ships here.
-const eRifatta = () => false;
+const { eRifatta } = require('./regole-rifatta');
+const { avvisoModelloEsatto } = require('./model-fallback');
+const { USE_CLI_CUSTODE } = require('./session-manager-comune');
 
 // [2026-10-09] Cosa è «per il proprietario» (mai nella tendina dei passaggi): un posto
 // solo, condiviso con la chat — public/js/per-utente.js.
-const { perNico, ripiega } = require('../public/js/per-utente.js');
+const { perUtente, ripiega } = require('../public/js/per-utente.js');
 
-module.exports = function createStreamHandler({ manager, sendToSession, broadcastSessionStatus, getPluginManager }) {
+// La riga del registro quando un turno si chiude senza il suo `done`. [24/12/2026 #f7sw] Un turno
+// a riposo (modello fermo, lavori in sottofondo vivi) chiuso per far partire il messaggio che
+// aspettava non ferma nessun CLI: prima scriveva «User-killed process closed» lo stesso, e chi
+// leggeva il registro cercava una morte che non c'era. Le due righe le legge tools/conta-sessioni.py.
+function rigaChiusura(proc, sid) {
+  const s = sid.slice(0, 8);
+  return proc._chiusoARiposo
+    ? `[CLI] Resting turn closed for session ${s} — CLI still running, skipping done`
+    : `[CLI] User-killed process closed for session ${s} — skipping done`;
+}
 
-  function trackTool(toolName, toolsUsed, sid) {
-    if (!toolsUsed.includes(toolName)) {
-      toolsUsed.push(toolName);
-      manager.addStreamTool(sid, toolName);
-    }
+module.exports = function createStreamHandler({ manager, sendToSession, broadcastSessionStatus, getPluginManager, onTurnDone }) {
+
+  // [22/12/2026 #k44g, #x6ew] OGNI uso, una volta: lo stesso strumento passa di qui da inizio,
+  // messaggio intero e risultato, sempre col suo id. Prima si contavano i nomi: tre comandi
+  // diventavano «1 tool». Senza id (motore vecchio) resta un nome una volta sola.
+  function trackTool(toolName, toolsUsed, sid, toolId, visti) {
+    if (toolId ? visti.has(toolId) : toolsUsed.includes(toolName)) return;
+    if (toolId) visti.add(toolId);
+    toolsUsed.push(toolName);
+    manager.addStreamTool(sid, toolName);
   }
 
   // Restart ATTRIBUTION: if a session fires a command that will bounce the
@@ -25,11 +39,22 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
   // names the session. Flag-gated (RESTART_MEMORY), fire-and-forget, never
   // throws into the turn. Inert for every non-restart tool call.
   // Command-position only: see isRestartCommand (bottom of this file).
-  // [12/11/2026 ] La sessione chiama la skill «wrap»: la Machine se lo segna.
+  // [12/11/2026 #k593] La sessione chiama la skill «wrap»: la Machine se lo segna.
   function noteWrap(sid, toolName, input) {
     try {
       const sk = input && String(input.skill || input.command || '').replace(/^\//, '').trim();
       if (toolName === 'Skill' && sk === 'wrap' && typeof manager.markWrapped === 'function') manager.markWrapped(sid);
+    } catch (_) { /* mai nel flusso della risposta */ }
+  }
+
+  // [22/11/2026 #nm2c] La sessione chiama la skill di una squadra (l'Overseer
+  // passa a /apps): da qui parla quella, e lo schermo lo sa subito.
+  function noteVoce(sid, toolName, input) {
+    try {
+      if (toolName !== 'Skill' || typeof manager.markSpeaker !== 'function') return;
+      const id = require('./chi-parla').daSkill(input);
+      const v = id && manager.markSpeaker(sid, id);
+      if (v) sendToSession(sid, { type: 'voce', voce: v });
     } catch (_) { /* mai nel flusso della risposta */ }
   }
 
@@ -53,51 +78,6 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
   }
 
   const staleRetryCount = new Map();
-  const modeRetryCount = new Map();
-
-  // Classifier-fallback flipped 'auto' → 'bypassPermissions' mid-turn: the
-  // permission classifier was down, THIS turn was frozen on it, and the warm SDK
-  // query was respawned to pick up the new mode (sdk-engine.evictForModeChange).
-  // If we let 'close' finalize normally the message renders TRUNCATED — half the
-  // answer, no <options>/UI-question tail — and the owner has to re-type. Instead we
-  // RE-RUN the exact same turn: it now runs unblocked in bypass and completes.
-  // Mirrors handleStaleSession, but does NOT clear the claude session id — this
-  // RESUMES (context intact), it isn't a fresh session. The bypass sentinel is
-  // already written before the flip, so the respawned query starts in bypass.
-  function handleModeChangeRetry(sid) {
-    const retries = (modeRetryCount.get(sid) || 0) + 1;
-    modeRetryCount.set(sid, retries);
-
-    if (retries > 2) {
-      console.error('[CLASSIFIER-FALLBACK] mode-change retry limit exceeded for', sid.slice(0, 8), '— giving up');
-      modeRetryCount.delete(sid);
-      manager.finishMessage(sid, '');
-      sendToSession(sid, { type: 'error', message: 'The classifier was down; could not finish the reply after the bypass. Try again.' });
-      broadcastSessionStatus(sid, 'idle');
-      return;
-    }
-
-    console.log('[CLASSIFIER-FALLBACK] classifier down — re-running frozen turn in bypass for', sid.slice(0, 8), `(attempt ${retries})`);
-    manager.clearStream(sid); // discard the truncated partial; the retry replaces it
-    const session = manager.sessions.get(sid);
-    if (!session) return;
-    session.process = null;
-    session.status = 'idle';
-    const lastMsg = session.history[session.history.length - 1];
-    if (!lastMsg || lastMsg.role !== 'user') return; // nothing to re-run
-    const retryText = lastMsg.content;
-    const retryAttachments = lastMsg.attachments || [];
-    session.history.pop();
-    try {
-      const retryResult = manager.sendMessage(sid, retryText, retryAttachments);
-      sendToSession(sid, { type: 'status', status: 'thinking', detail: 'Classifier down — bypass on, finishing the reply…' });
-      spawnStreamHandler(retryResult.process, sid);
-    } catch (err) {
-      modeRetryCount.delete(sid);
-      manager.finishMessage(sid, '');
-      sendToSession(sid, { type: 'error', message: 'Retry failed: ' + err.message });
-    }
-  }
 
   function handleStaleSession(sid) {
     const retries = (staleRetryCount.get(sid) || 0) + 1;
@@ -134,7 +114,8 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
     }
   }
 
-  function spawnStreamHandler(proc, sid) {
+  // `foto` (#ggs8, solo dal riaggancio): il turno era già a metà col web di prima.
+  function spawnStreamHandler(proc, sid, foto) {
     let fullResponse = '';
     let allStreamedText = '';
     let textSep = false;               // nuovo blocco di testo: stacco prima del suo primo delta
@@ -149,6 +130,7 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
     let thinkingText = '';
     let buffer = '';
     const toolsUsed = [];
+    const toolVisti = new Set(); // id già contati in toolsUsed
     // Maps a tool_use id -> tool name, so a tool_result (which carries only the
     // id, not the name) can be matched back to its tool for the `tool_done`
     // event. Lets the client correlate start->done by stable id instead of by
@@ -160,7 +142,17 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
     const toolInputById = new Map();
     let chunkCount = 0;
     let finished = false;
-    // RISPOSTA RIFATTA da un controllo di fine turno (hook Stop esterno, eRifatta).
+    // [24/12/2026 #vv34] Il testo dell'errore di questo turno. L'SDK chiude in
+    // regola (codice 0) anche un modello che non esiste: lo dice solo il `result`
+    // con is_error; la CLI può dirlo anche con righe che non sono JSON.
+    let erroreTurno = '';
+    let righeGrezze = '';
+    // Se la versione esatta scelta dal proprietario non può partire, la risposta lo dice.
+    function conAvvisoModello(testo, errore) {
+      const avviso = avvisoModelloEsatto(manager.sessions && manager.sessions.get(sid), errore);
+      return avviso ? (testo ? testo + '\n\n' : '') + avviso : null;
+    }
+    // [2026-10-04] RISPOSTA RIFATTA dal controllo delle regole (regole-rifatta.js).
     // `lastMsg` = il testo dell'ultimo messaggio di primo livello (l'SDK lo manda
     // a pezzi con lo stesso id). Se è finito senza strumenti, quando il turno
     // RIPARTE (messaggio sintetico «Stop hook feedback» o nuovo message_start) si
@@ -186,7 +178,95 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
       console.log('[REGOLE] risposta rifatta ' + sid.slice(0, 8) + ' — scartati ' + scartato.length + ' caratteri');
       sendToSession(sid, { type: 'redo', discarded: scartato });
     }
-    manager.startStream(sid);
+    // [01/12/2026 #mw01] IL MESSAGGIO NON SCAVALCA IL GIÀ SCRITTO (il proprietario: «un
+    // messaggio che mando mentre la sessione sta ancora scrivendo finisce PRIMA
+    // della risposta»). Con aiutanti vivi il suo messaggio entra nel turno in
+    // corso (session-manager.foldUserMessage) e va subito in cronologia, mentre
+    // la risposta ci entrava solo a fine turno, tutta sotto di lui. Ora al
+    // momento della piega il già scritto diventa una risposta chiusa SOPRA il
+    // suo messaggio (fotografa) e da qui il turno conta solo il resto.
+    // `bloccoInCorso` = il testo del blocco che sta scorrendo e il cui messaggio
+    // `assistant` (che lo riporta intero) non è ancora arrivato: dopo la piega
+    // quel pezzo è già nella foto e si toglie dalla testa del blocco (`giaFotografato`).
+    let bloccoInCorso = '';
+    let giaFotografato = '';
+    let piegato = false;
+    function fotografa() {
+      const segs = textSegs.slice();
+      let cur = curSeg;
+      if (bloccoInCorso) cur += (cur ? '\n\n' : '') + bloccoInCorso;
+      let fin = cur.trim();
+      if (!fin && segs.length) fin = segs.pop();
+      let content = '';
+      let steps = [];
+      if (fin) { const r = ripiega(fin, segs); content = r.content; steps = r.steps; }
+      else if (allStreamedText.trim()) content = allStreamedText;
+      if (!String(content || '').trim()) return null; // niente di scritto: tutto come prima
+      const foto = { content, steps, tools: toolsUsed.slice(), thinking: thinkingText, discarded: discarded.slice() };
+      giaFotografato = bloccoInCorso;
+      bloccoInCorso = '';
+      textSegs.length = 0;
+      curSeg = '';
+      fullResponse = '';
+      allStreamedText = '';
+      textSep = false;
+      thinkingText = '';
+      toolsUsed.length = 0;
+      discarded.length = 0;
+      lastMsg = { id: lastMsg.id, text: '', tool: lastMsg.tool };
+      redoPending = false;
+      piegato = true;
+      return foto;
+    }
+    // Il blocco di testo già in parte fotografato arriva intero nel suo
+    // messaggio `assistant`: si tiene solo ciò che è venuto dopo la piega.
+    function senzaFotografato(blocks) {
+      if (!giaFotografato) return blocks;
+      const out = [];
+      for (const b of blocks) {
+        if (giaFotografato && b && b.type === 'text' && typeof b.text === 'string') {
+          const t = b.text.startsWith(giaFotografato) ? b.text.slice(giaFotografato.length).replace(/^\s+/, '') : b.text;
+          giaFotografato = '';
+          if (t) out.push(Object.assign({}, b, { text: t }));
+          continue;
+        }
+        out.push(b);
+      }
+      return out;
+    }
+    // #ggs8: ciò che questo tubo sa del turno, per il web che lo riprenderà (sdk-custode.js).
+    // Ogni variabile nuova qui sopra entra anche qui: lo guarda la prova.
+    const statoTubo = () => ({
+      fullResponse, allStreamedText, textSep, textSegs, curSeg, thinkingText, buffer, toolsUsed, toolVisti,
+      toolNamesById, toolInputById, chunkCount, erroreTurno, righeGrezze, lastMsg, redoPending, discarded,
+      bloccoInCorso, giaFotografato, piegato,
+    });
+    if (foto) {
+      const s = foto.stato;
+      ({ fullResponse, allStreamedText, textSep, curSeg, thinkingText, buffer, chunkCount, erroreTurno,
+        righeGrezze, lastMsg, redoPending, bloccoInCorso, giaFotografato, piegato } = s);
+      textSegs.push(...s.textSegs);
+      toolsUsed.push(...s.toolsUsed);
+      discarded.push(...s.discarded);
+      for (const id of s.toolVisti) toolVisti.add(id);
+      for (const [id, nome] of s.toolNamesById) toolNamesById.set(id, nome);
+      for (const [id, input] of s.toolInputById) toolInputById.set(id, input);
+    }
+    manager.startStream(sid, foto);
+    {
+      const sb = typeof manager.getStreamState === 'function' ? manager.getStreamState(sid) : null;
+      if (sb) {
+        sb._fotografa = fotografa;
+        if (USE_CLI_CUSTODE) sb._stato = statoTubo;
+        // Dopo che la foto è in cronologia: il registro dei pezzi riparte dalla
+        // piega (chi rientra prende la foto dalla storia, non i pezzi di prima)
+        // e i client chiudono la bolla viva sopra il messaggio del proprietario.
+        sb._annunciaPiega = (entry, utente) => {
+          if (process.env.DETACHED_RUNS) { try { require('./stream-log').startTurn(sid); } catch {} }
+          sendToSession(sid, { type: 'fold_split', entry, userContent: utente && utente.content != null ? utente.content : null, userNonce: (utente && utente.nonce) || null });
+        };
+      }
+    }
 
     const memTimer = setInterval(() => {
       const rss = Math.round(process.memoryUsage().rss / 1024 / 1024);
@@ -212,7 +292,7 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
         for (const line of lines) {
           if (!line.trim()) continue;
           let parsed;
-          try { parsed = JSON.parse(line); } catch { continue; }
+          try { parsed = JSON.parse(line); } catch { righeGrezze = (righeGrezze + line + '\n').slice(-4096); continue; }
 
           if (parsed.type === 'rate_limit_event' || parsed.type === 'system') {
             if (parsed.type === 'system' && parsed.subtype === 'init') {
@@ -241,12 +321,13 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
               const tuid = evt.content_block.id || '';
               if (tuid) toolNamesById.set(tuid, toolName);
               sendToSession(sid, { type: 'tool_start', tool: toolName, toolUseId: tuid });
-              trackTool(toolName, toolsUsed, sid);
+              trackTool(toolName, toolsUsed, sid, tuid, toolVisti);
             }
             // Un nuovo pezzo di testo dopo uno strumento: senza separatore il telefono
-            // incollava «…il telefono.Prova rossa…» (telefono di prova 15/11). Lo stacco va col primo delta.
-            if (!parsed.parent_tool_use_id && evt?.type === 'content_block_start' && evt.content_block?.type === 'text' && allStreamedText) {
-              textSep = true;
+            // incollava «…il telefono.Prova rossa…» (A52s 15/11). Lo stacco va col primo delta.
+            if (!parsed.parent_tool_use_id && evt?.type === 'content_block_start' && evt.content_block?.type === 'text') {
+              bloccoInCorso = ''; // #mw01
+              if (allStreamedText) textSep = true;
             }
             if (evt?.type === 'content_block_start' && evt.content_block?.type === 'thinking') {
               sendToSession(sid, { type: 'thinking_start' });
@@ -264,6 +345,7 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
                   if (!/\n\s*$/.test(allStreamedText) && !/^\s*\n/.test(piece)) piece = '\n\n' + piece;
                 }
                 allStreamedText += piece;
+                bloccoInCorso += delta.text; // #mw01: il blocco come lo riporterà il suo `assistant`
                 manager.appendStreamText(sid, piece);
                 sendToSession(sid, { type: 'delta', content: piece });
               }
@@ -275,22 +357,29 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
             if (pluginManager) pluginManager.emit('onContextUsage', sid, parsed.message.usage);
           }
 
+          // #mw01: il messaggio di primo livello senza il pezzo già fotografato alla piega.
+          let aBlocks = (parsed.type === 'assistant' && Array.isArray(parsed.message?.content)) ? parsed.message.content : [];
+          if (parsed.type === 'assistant' && !parsed.parent_tool_use_id && aBlocks.length) {
+            if (aBlocks.some((b) => b && b.type === 'text')) bloccoInCorso = '';
+            aBlocks = senzaFotografato(aBlocks);
+          }
+
           if (parsed.type === 'assistant' && parsed.message?.content && !parsed.parent_tool_use_id) {
             const mid = parsed.message.id || null;
             if (!mid || mid !== lastMsg.id) lastMsg = { id: mid, text: '', tool: false };
-            for (const b of (Array.isArray(parsed.message.content) ? parsed.message.content : [])) {
+            for (const b of aBlocks) {
               if (b.type === 'text' && b.text) lastMsg.text += b.text;
               else if (b.type === 'tool_use') lastMsg.tool = true;
             }
             redoPending = !lastMsg.tool && !!lastMsg.text.trim();
-            for (const b of (Array.isArray(parsed.message.content) ? parsed.message.content : [])) {
+            for (const b of aBlocks) {
               if (b.type === 'text' && b.text) curSeg += (curSeg ? '\n\n' : '') + b.text;
               else if (b.type === 'tool_use' && curSeg.trim()) { textSegs.push(curSeg.trim()); curSeg = ''; }
             }
           }
 
           if (parsed.type === 'assistant' && parsed.message?.content) {
-            const blocks = Array.isArray(parsed.message.content) ? parsed.message.content : [];
+            const blocks = aBlocks;
             const text = parsed.parent_tool_use_id ? '' : blocks.filter(b => b.type === 'text').map(b => b.text).join('');
             if (text) {
               fullResponse += (fullResponse ? '\n\n' : '') + text;
@@ -302,9 +391,10 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
                 if (block.id) toolNamesById.set(block.id, toolName);
                 if (block.id) toolInputById.set(block.id, block.input || {});
                 sendToSession(sid, { type: 'tool_use', tool: toolName, toolUseId: block.id || '', input: block.input || {} });
-                trackTool(toolName, toolsUsed, sid);
+                trackTool(toolName, toolsUsed, sid, block.id, toolVisti);
                 maybeRecordRestartCulprit(sid, toolName, block.input);
                 if (!parsed.parent_tool_use_id) noteWrap(sid, toolName, block.input);
+                if (!parsed.parent_tool_use_id) noteVoce(sid, toolName, block.input);
               }
             }
           } else if (parsed.type === 'user' && parsed.message?.content) {
@@ -324,6 +414,10 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
             for (const block of ublocks) {
               if (block.type !== 'tool_result') continue;
               const tuid = block.tool_use_id || '';
+              // [01/12/2026 #mw01] Un risultato di uno strumento mai visto in QUESTO
+              // turno (coda di un turno fermato) non è uno strumento del turno:
+              // contarlo metteva «1 tool: unknown» sotto una bolla vuota.
+              if (tuid && !toolNamesById.has(tuid)) continue;
               const toolName = toolNamesById.get(tuid) || 'unknown';
               let output = '';
               const c = block.content;
@@ -336,13 +430,14 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
               }
               if (output.length > 2000) output = output.slice(0, 2000) + '\n... (truncated)';
               sendToSession(sid, { type: 'tool_done', tool: toolName, toolUseId: tuid, output: output, isError: !!block.is_error });
-              trackTool(toolName, toolsUsed, sid);
+              trackTool(toolName, toolsUsed, sid, tuid, toolVisti);
               // Durable restart-journal write (flag-gated, fire-and-forget).
               if (process.env.RESTART_MEMORY) {
                 const _in = toolInputById.get(tuid);
                 const _err = !!block.is_error;
                 setImmediate(() => { try { require('./restart-journal').recordAction(sid, { tool: toolName, input: _in, result: output, isError: _err }); } catch {} });
               }
+              if (USE_CLI_CUSTODE) toolInputById.delete(tuid); // finito: non pesa sulla foto
             }
           } else if (parsed.type === 'tool_result') {
             const toolName = parsed.tool_name || parsed.name || 'unknown';
@@ -354,7 +449,7 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
             }
             if (output.length > 2000) output = output.slice(0, 2000) + '\n... (truncated)';
             sendToSession(sid, { type: 'tool_done', tool: toolName, toolUseId: parsed.tool_use_id || '', output: output, isError: !!parsed.is_error });
-            trackTool(toolName, toolsUsed, sid);
+            trackTool(toolName, toolsUsed, sid, parsed.tool_use_id, toolVisti);
             // Durable restart-journal write (flag-gated, fire-and-forget).
             if (process.env.RESTART_MEMORY) {
               const _in = toolInputById.get(parsed.tool_use_id || '');
@@ -367,7 +462,9 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
             trackTool(toolName, toolsUsed, sid);
             maybeRecordRestartCulprit(sid, toolName, parsed.input || parsed.tool_input);
             noteWrap(sid, toolName, parsed.input || parsed.tool_input);
+            noteVoce(sid, toolName, parsed.input || parsed.tool_input);
           } else if (parsed.type === 'result') {
+            erroreTurno = parsed.is_error ? [parsed.result, ...(parsed.errors || [])].filter(Boolean).join('\n') : '';
             // Step 1 spending brake: accumulate this turn's genuinely-NEW token
             // spend. We count ONLY uncached input (the new user msg + tool
             // results) + generated output. We DELIBERATELY exclude
@@ -387,7 +484,9 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
               handleStaleSession(sid);
               return;
             }
-            if (parsed.result) {
+            // #mw01: dopo una piega `result` riporta anche il testo già fotografato sopra
+            // il messaggio del proprietario: la risposta del turno è solo il resto.
+            if (parsed.result && !piegato) {
               if (!fullResponse || parsed.result.length > fullResponse.length) {
                 fullResponse = parsed.result;
               }
@@ -421,9 +520,9 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
 
     // Risposta finale + passaggi ripiegati. null = nessun testo strutturato
     // visto (motore vecchio / solo flusso): si resta sul comportamento di prima.
-    // [2026-10-09] il proprietario: «tutto ciò che la sessione scrive per me (domande,
+    // [2026-10-09] Il proprietario: «tutto ciò che la sessione scrive per me (domande,
     // prompt da incollare, istruzioni) sta fuori dalla tendina, sempre». Caso
-    // vero, alle 9:16: una risposta intera col prompt da incollare
+    // vero, Director 117 alle 9:16: una risposta intera col prompt da incollare
     // è finita in «▶ Passaggi» perché il turno è ripartito da solo (avviso di
     // un agente in background) e dopo è arrivato altro testo. Nella tendina va
     // solo il parlare-da-solo breve; un pezzo «per il proprietario» resta nella risposta,
@@ -440,19 +539,11 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
     proc.on('close', (code) => {
       clearInterval(memTimer);
       if (proc._userKilled || finished) {
-        if (proc._userKilled) console.log('[CLI] User-killed process closed for session', sid.slice(0, 8), '— skipping done');
+        if (proc._userKilled) console.log(rigaChiusura(proc, sid));
         staleRetryCount.delete(sid);
-        modeRetryCount.delete(sid);
         return;
       }
       finished = true;
-      // Classifier-fallback flipped to bypass mid-turn and aborted THIS frozen turn
-      // to respawn it. Do NOT finalize the truncated partial — re-run the turn so it
-      // completes (answer + its <options>/UI-question tail) in the new bypass mode.
-      if (proc._modeChangeRetry) {
-        handleModeChangeRetry(sid);
-        return;
-      }
       if (code !== 0 && code !== null) {
         console.log('[CLI] Process exited with code', code, 'for session', sid.slice(0, 8));
       }
@@ -471,10 +562,10 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
       }
 
       staleRetryCount.delete(sid);
-      modeRetryCount.delete(sid);
       const split = splitFinal();
       let steps = [];
       if (split) { fullResponse = split.final; steps = split.steps; }
+      fullResponse = conAvvisoModello(fullResponse, erroreTurno || (code ? righeGrezze + buffer : '')) || fullResponse;
       manager.finishMessage(sid, fullResponse, toolsUsed, thinkingText, steps, discarded);
       const doneSession = manager.sessions.get(sid);
       if (doneSession) {
@@ -485,6 +576,7 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
       // of the finished turn. Compare with the client's [DONE-LEN] console line.
       console.log('[STREAM] done ' + sid.slice(0, 8) + ' len=' + (fullResponse || '').length);
       const doneMsg = { type: 'done', fullResponse, steps, finalOnly: !!split };
+      { const _h = doneSession && doneSession.history, _e = _h && _h[_h.length - 1]; if (_e && _e.role === 'assistant' && _e.voce) doneMsg.voce = _e.voce; } // #nm2c
       if (discarded.length) doneMsg.discarded = discarded.slice();
       sendToSession(sid, doneMsg);
       broadcastSessionStatus(sid, 'idle');
@@ -498,6 +590,12 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
       }
       const pluginManager = getPluginManager();
       if (pluginManager) pluginManager.emit('onResponseComplete', sid);
+      // [13/12/2026 #sd12] Turno finito bene: se è il wrap della sessione va da solo
+      // al Director (al-director.js wrapDaSolo), dopo il «done», mai dentro il flusso.
+      if (typeof onTurnDone === 'function') {
+        const _testo = fullResponse;
+        setImmediate(() => { try { onTurnDone(sid, _testo); } catch (e) { console.error('[turno] onTurnDone:', e && e.message); } });
+      }
     });
 
     proc.on('error', (err) => {
@@ -511,6 +609,8 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
       // be nulled and the session would stay "busy"/in-progress forever
       // (relay hiccups on Pi-served sessions were stuck "in corso" all day).
       if (!fullResponse) fullResponse = allStreamedText || '';
+      const conAvviso = conAvvisoModello(fullResponse, err.message);
+      if (conAvviso) fullResponse = conAvviso;
       manager.finishMessage(sid, fullResponse, toolsUsed, thinkingText);
       const doneSession = manager.sessions.get(sid);
       if (doneSession) {
@@ -523,7 +623,8 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
       // Suppress only the noisy user-facing error toast for auto-stop / relay
       // hiccups (abort / socket hang up / ECONNRESET). The state cleanup above
       // still runs; emit 'done' so the client also clears its in-progress UI.
-      if (/abort|socket hang up|ECONNRESET/i.test(err.message)) {
+      // #vv34: con l'avviso del modello la risposta è già in chiaro nella chat.
+      if (conAvviso || /abort|socket hang up|ECONNRESET/i.test(err.message)) {
         sendToSession(sid, { type: 'done', fullResponse });
         return;
       }
@@ -537,7 +638,8 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
 };
 
 // Per la prova (tests/tendina-per-utente.test.js).
-module.exports.perNico = perNico;
+module.exports.perUtente = perUtente;
+module.exports.rigaChiusura = rigaChiusura;
 
 // [12/10/2026] Un comando ESEGUE un riavvio/consegna? Solo in posizione di
 // comando: inizio, dopo ; && || | & o a capo, oppure come script di

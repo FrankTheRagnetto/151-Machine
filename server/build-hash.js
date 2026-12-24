@@ -67,7 +67,6 @@ const EXCLUDED_NAMES = new Set([
   '.csv-baseline.json', '.csv-decisions.json', '.sync-status.json', '.download.lock',
   // Playlist Doctor per-machine state (see comment above).
   '.spotify-tokens.json', '.chain.json', '.download-result.json', '.analisi.json',
-  '.offsite-copy.json',
 ]);
 // Glob-shaped exclusions — mirrors `find ! -name '.scorta-*.json'` in the bash
 // pipeline. The Pi keeps one .scorta-<topic>.json per cached answer from the
@@ -96,10 +95,10 @@ function collectContentFiles(rootAbs, rootRel, out) {
 
 // [08/11/2026] SERVER_HASH — l'impronta del codice che Node CARICA all'avvio:
 // server/ e la parte server dei plugin (i client.js no: li rifà l'hot reload).
-// CODE_HASH segue i byte sul disco ogni 5 s (refreshCodeHash in index.js, per
+// CODE_HASH segue i byte sul disco ogni 5 s (refreshCodeHash in rotte-pagina.js, per
 // la cache), quindi non può dire se un server/*.js nuovo gira davvero: il
 // passo 6/7 del cancello diceva «disco == vivo» con il server fermo alle 13:23
-// e la cura solo sul disco. index.js la calcola UNA volta, all'avvio, e
+// e la cura #w7tr solo sul disco. index.js la calcola UNA volta, all'avvio, e
 // /api/health la espone come serverHash. Prova: tests/consegna-server.test.js
 const SERVER_ROOTS = ['server', 'plugins'];
 const SERVER_EXTS = new Set(['.js', '.json']);
@@ -107,9 +106,11 @@ const SERVER_EXTS = new Set(['.js', '.json']);
 // «da riavviare» subito dopo ogni riavvio. Misurato su un'istanza appena accesa.
 const SERVER_RUNTIME = new Set(['config.json', '_registry.json']);
 const SERVER_RUNTIME_DIRS = ['server/logs/', 'server/attachments/'];
+const CLIENT_A_PARTI = /^plugins\/[^/]+\/client\/[^/]+\.js$/;
 function isServerFile(f) {
   const nome = path.basename(f.rel);
   return SERVER_EXTS.has(path.extname(f.rel)) && nome !== 'client.js'
+    && !CLIENT_A_PARTI.test(f.rel)   // #98fa: le parti del client.js (tools/unisci-client.js) sono client anche loro
     && !SERVER_RUNTIME.has(nome) && !SERVER_RUNTIME_DIRS.some((d) => f.rel.startsWith(d));
 }
 

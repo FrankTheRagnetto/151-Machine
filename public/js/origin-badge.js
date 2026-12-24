@@ -9,8 +9,11 @@
  * those could differ; nothing in the UI ever said so, which is why a phone
  * running old code looked like a mystery instead of a mismatch.
  *
+ * [24/12/2026 #qta7] Una sola eccezione alla riga qui sotto: sul PC di riserva
+ * compare il segno «Backup PC» (segnaRiserva, in fondo). Sul principale, niente.
+ *
  * NOTHING IS DRAWN IN THE TOPBAR (2026-08-19). The visible badge is gone — see
- * the note above render(). Two outputs remain, both silent:
+ * the note above showOriginPanel. Two outputs remain, both silent:
  *   1. window.showOriginPanel() — the full picture (page/data + both hashes) on
  *      demand, from the console, whether or not anything looks wrong;
  *   2. a one-shot ORIGIN beacon (window.syncBeacon) on the first server frame,
@@ -51,6 +54,7 @@
     var host = originStr;
     try { host = new URL(originStr).hostname; } catch (e) {}
     var h = host.toLowerCase();
+    if (h.indexOf('laptop') >= 0) return 'laptop';
     if (h === 'localhost' || h === '127.0.0.1') return 'this box';
     if (h.indexOf('100.') === 0 || h.indexOf('192.168.') === 0 || h.indexOf('10.') === 0) return h;
     return h.split('.')[0] || h;
@@ -123,8 +127,6 @@
   //      record, not an alarm to raise.
   // The machinery stays: the ORIGIN beacon still lands in client-log.jsonl on
   // the box that serves the API, and the full panel is one call away.
-  // [2026-10-12] render()/window.renderOriginBadge removed: it only deleted a
-  // badge that is never drawn any more (ws.js no longer calls it).
   // The diagnosis must not depend on anything being visible: call
   // window.showOriginPanel() from the console to see page/data + both hashes.
   window.showOriginPanel = togglePanel;
@@ -147,7 +149,25 @@
     }
   };
 
-  // [2026-10-12] boot() went with render(): it only called render(), and
-  // calling it after render() was removed threw at every start
-  // (tests/origin-badge.test.js).
+  // [24/12/2026 #qta7] IL SEGNO DELLA RISERVA. La chiama modalita.js quando
+  // /api/health dice ruolo 'riserva' (la domanda che fa già): sul principale non
+  // parte mai. Una pagina non cambia ruolo senza ricaricarsi: si fa una volta.
+  // Vestito: css/barra-alta.css. Prova: tests/segno-riserva.test.js.
+  window.segnaRiserva = function segnaRiserva() {
+    if (window.rigaRiserva) return;
+    // La lista (sessioni-lista.js) la usa al posto di «No other sessions».
+    window.rigaRiserva = "You're on the backup PC. Your chats are on your main PC and come back when it's on.";
+    document.documentElement.setAttribute('data-riserva', 'si');
+    var titolo = document.getElementById('header-title');
+    if (titolo) {
+      var segno = document.createElement('span');
+      segno.id = 'segno-riserva';
+      segno.textContent = 'Backup PC';
+      titolo.parentNode.insertBefore(segno, titolo);
+    }
+    // I vuoti già a schermo. Solo il testo: ridisegnare la lista prima che
+    // l'elenco sia arrivato cancellerebbe lo stato letto/aspetta.
+    var vuoti = document.querySelectorAll('#session-list .session-group-empty, #empty-state p');
+    for (var i = 0; i < vuoti.length; i++) vuoti[i].textContent = window.rigaRiserva;
+  };
 })();

@@ -228,7 +228,7 @@ if (typeof guardia === 'function') {
     'se anche il socket giusto venisse fermato, una caduta vera non riconnetterebbe piu'
   );
 
-  // IL GUASTO DI il proprietario, riprodotto: il socket zombie si chiude in ritardo mentre
+  // IL GUASTO DEL PROPRIETARIO, riprodotto: il socket zombie si chiude in ritardo mentre
   // il nuovo e gia aperto e vivo.
   check(
     'socket VECCHIO che si chiude tardi ⇒ non tocca niente',
@@ -252,7 +252,7 @@ if (typeof guardia === 'function') {
     'il socket nuovo che non riesce ad aprirsi riconnette comunque',
     guardia(nuovoMaiAperto, { ws: nuovoMaiAperto, intentionalClose: true }, { code: 1006 }) === 'PROCEDE',
     'la bandiera globale restava alzata e faceva saltare la riconnessione del ' +
-    'socket che non si era mai aperto: app muta finche chi usa l\'app non tocca lo schermo'
+    'socket che non si era mai aperto: app muta finche il proprietario non tocca lo schermo'
   );
 
   // Nessun successore (chiusura senza sostituzione): si procede.

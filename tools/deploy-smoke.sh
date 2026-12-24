@@ -41,8 +41,12 @@ else
   for proc in 151-machine 151-session-host; do
     status=$(echo "$pm2_json" | python3 -c "
 import sys, json
+# pm2 aggiornato sul disco ma non in memoria stampa un avviso prima del JSON
+# (18/12/2026: «parse-error» a ogni consegna): si legge dalla riga che apre la lista.
+raw = sys.stdin.read()
+i = raw.find('\n[') + 1 if not raw.lstrip().startswith('[') else 0
 try:
-    data = json.load(sys.stdin)
+    data = json.loads(raw[i:])
 except Exception:
     print('parse-error'); sys.exit(0)
 for p in data:

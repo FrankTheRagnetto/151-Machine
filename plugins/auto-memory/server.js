@@ -22,7 +22,8 @@ try { memory = require('../../server/memory-engine'); } catch (e) { memory = nul
 
 module.exports = {
   activate(api) {
-    if (!process.env.MEMORY_AUTO || !memory) {
+    // [24/12/2026 #qta7] la riserva non impara: la memoria è del principale
+    if (!process.env.MEMORY_AUTO || !memory || require('../../server/ruolo').riserva()) {
       return {}; // switch OFF — no hook registered, nothing runs
     }
     const manager = api.manager;

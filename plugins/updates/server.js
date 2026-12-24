@@ -4,7 +4,7 @@
  * ===================================================================
  * It answers one question per channel — "what is old?" — and hands back the
  * exact command to paste in a terminal. No sudoers rules, no stored password,
- * no restart buttons. ONE exception since 16/10/2026 (il proprietario, reviewed by
+ * no restart buttons. ONE exception since 16/10/2026 (the owner, reviewed by
  * /hack): «Update everything» runs those same commands for him in a
  * pseudo-terminal (runner.py) and asks HIM for sudo's password and the real
  * choices — see the block above startUpdate().
@@ -18,7 +18,7 @@
  * identity of the machine it describes, and the panel shows one block per
  * machine. A command belongs to exactly one machine, always.
  *
- * [2026-10-16] The Pi is unplugged: the hardware check that told the
+ * [2026-10-16] The Pi is unplugged (the owner): the hardware check that told the
  * Pi from the PC is gone, and so are the two Pi-only channels (apt and the
  * Raspberry Pi firmware). History: git log -- plugins/updates/server.js.
  *
@@ -26,7 +26,7 @@
  * Until today the panel also asked the other machine (the Machine on the
  * Pi) for its block, over the peer-relay contract (x-relay-secret +
  * x-151-relay-hop, route /peer). The Machine no longer runs on the Pi
- *, so that half is gone: the panel shows the machine that
+ * (the owner, 12/10), so that half is gone: the panel shows the machine that
  * serves it, named. History: git log -- plugins/updates/server.js.
  *
  * ── The rule about commands — noise vs real choices ────────────────
@@ -286,7 +286,7 @@ const CHANNELS = [
   },
 ];
 
-// The last /check, so «Update everything» starts from what il proprietario just saw
+// The last /check, so «Update everything» starts from what the owner just saw
 // instead of re-probing for two minutes. Older than 15 minutes → probe again.
 let _lastCheck = null;
 const CHECK_FRESH_MS = 15 * 60 * 1000;
@@ -359,7 +359,7 @@ async function collect() {
   return out;
 }
 
-// ── «Update everything» ──────────────────────────
+// ── «Update everything» (the owner 16/10/2026) ──────────────────────────
 // The ONE exception to «installs nothing»: the owner asked for it («se serve la
 // password dovrei poterla inserire da dentro la machine», «così clicco solo su
 // update»), reviewed by /hack the same day. What it may run is ONLY the

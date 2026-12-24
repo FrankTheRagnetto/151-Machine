@@ -43,7 +43,7 @@ const BAK_FILE = STORE_FILE + '.bak';
 // nome fisso `<target>.tmp` due scritture sovrapposte puntavano allo STESSO
 // temporaneo: la prima lo rinominava sul bersaglio, la seconda non trovava
 // piu' niente da rinominare e moriva con ENOENT — la scrittura era persa in
-// silenzio. E' esattamente il difetto misurato in session-manager.js:134-144
+// silenzio. E' esattamente il difetto misurato in session-manager-comune.js:124-138 (prima session-manager.js)
 // (114 scritture perse in 46 giorni). pid + contatore monotono + casuale
 // tolgono il nome condiviso; l'ultimo rename() vince, che e' l'intento.
 let _tmpSeq = 0;
@@ -70,7 +70,7 @@ function _read() {
     obj = JSON.parse(fs.readFileSync(STORE_FILE, 'utf-8'));
   } catch (mainErr) {
     // Il file principale e' corrotto. NON si ritorna vuoto in silenzio: si
-    // prova la copia rotante, come fa session-manager.js:1480-1497.
+    // prova la copia rotante, come fa session-manager-disco.js:160-176 (load, prima session-manager.js).
     console.error(`[DRAFT-ATTACH] !!! draft-attachments.json parse FAILED (${mainErr.message}) — attempting .bak recovery`);
     try {
       if (!fs.existsSync(BAK_FILE)) throw new Error('no .bak present');
@@ -90,7 +90,7 @@ function _write(obj) {
     const data = JSON.stringify(obj);
     _atomicWriteSync(STORE_FILE, data);
     // Scrittura principale riuscita: rispecchia sulla copia rotante
-    // (ultimo buono noto), stessa sequenza di session-manager.js:1466-1478.
+    // (ultimo buono noto), stessa sequenza di session-manager-disco.js:128-158 (save/saveSync, prima session-manager.js).
     try { _atomicWriteSync(BAK_FILE, data); }
     catch (bErr) { console.error('[DRAFT-ATTACH] backup write failed:', bErr.message); }
   } catch (e) {

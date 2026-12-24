@@ -1,5 +1,5 @@
 'use strict';
-// [15/11/2026] Sul telefono di prova il testo in diretta incollava i pezzi divisi da uno
+// [15/11/2026] Sull'A52s il testo in diretta incollava i pezzi divisi da uno
 // strumento: «…controllo il telefono.Prova rossa sulla versione…». Prova PURA
 // dello stream-handler vero: due blocchi di testo separati da uno strumento
 // arrivano al telefono staccati da una riga vuota; un blocco solo resta com'è;
@@ -35,8 +35,8 @@ const delta = (t, x) => ev({ type: 'content_block_delta', delta: { type: 'text_d
 (async () => {
   const due = await run([inizioTesto(), delta('Controllo il '), delta('telefono.'), inizioTool('t1'), inizioTesto(), delta('Prova rossa.')]);
   check(due === 'Controllo il telefono.\n\nProva rossa.', 'due pezzi divisi da uno strumento: staccati (' + JSON.stringify(due) + ')');
-  const uno = await run([inizioTesto(), delta('Ciao '), delta('Anna.')]);
-  check(uno === 'Ciao Anna.', 'un pezzo solo: invariato (' + JSON.stringify(uno) + ')');
+  const uno = await run([inizioTesto(), delta('Ciao '), delta('Ada.')]);
+  check(uno === 'Ciao Ada.', 'un pezzo solo: invariato (' + JSON.stringify(uno) + ')');
   const sub = await run([inizioTesto(), delta('Mando un agente.'), inizioTool('t1'),
     inizioTesto({ parent_tool_use_id: 't1' }), delta('INTERNO', { parent_tool_use_id: 't1' }), inizioTesto(), delta('Fatto.')]);
   check(sub === 'Mando un agente.\n\nFatto.', 'sotto-agente: un solo stacco, il suo testo fuori (' + JSON.stringify(sub) + ')');

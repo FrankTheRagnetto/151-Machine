@@ -1,18 +1,21 @@
 #!/bin/sh
-# Guscio di sudo per le sessioni Claude della Machine.
+# Guscio di sudo per le sessioni Claude della Machine (il proprietario 07/11/2026).
 # Vive in ~/.local/bin/sudo (collegamento a questo file), primo nel PATH.
 # Cambia qualcosa SOLO se: dentro una sessione Claude (CLAUDECODE=1) E senza
 # terminale. Allora sudo chiede la password sullo schermo della Machine
 # (tools/sudo-telefono/chiedi.js). In ogni altro caso è /usr/bin/sudo, identico.
 REALE=/usr/bin/sudo
 # -n («non chiedere») dentro una sessione: era l'abitudine di quando chiedere
-# era impossibile (07/11: «sudo -n bash …» → «a password is required»,
+# era impossibile (Director 07/11: «sudo -n bash …» → «a password is required»,
 # la casella mai aperta). Si rispetta il -n, ma se fallisce si dice alla
 # sessione la strada giusta, così riprova da sola.
 senza_chiedere() {
   "$REALE" "$@"
   rc=$?
-  [ "$rc" -ne 0 ] && echo "sudo-telefono: run it again WITHOUT -n (plain \"sudo ...\"): the 151 Machine will ask the owner for the password on his screen." >&2
+  if [ "$rc" -ne 0 ]; then
+    chi=$(node "$(dirname "$(readlink -f "$0")")/../../server/proprietario.js" 'ask {testo} for the password on {suo} screen' 2>/dev/null) || chi=
+    echo "sudo-telefono: run it again WITHOUT -n (plain \"sudo ...\"): the 151 Machine will ${chi:-ask the user for the password on their screen}." >&2
+  fi
   exit "$rc"
 }
 # SUDO_TELEFONO=1: i «!comandi» della chat (server/comando-chat.js).

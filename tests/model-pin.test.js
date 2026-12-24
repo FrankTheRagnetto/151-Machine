@@ -1,15 +1,18 @@
 'use strict';
 
 // =============================================================================
-// MODEL PIN PER SESSIONE — round modelli il proprietario
+// MODEL PIN PER SESSIONE (2026-08-16) — round modelli del proprietario
 // Verifies:
 //   a. resolveModelChain(pin): the session's pin BEATS settings.json/env and
 //      the static fallbacks are appended, deduped.
 //   b. resolveModelChain() no-arg unchanged (settings-first, 0c671d9 semantics).
-//   c. listSelectableModels(): chip picker trio present, deduped, Fable first.
+//   c. a bare haiku/sonnet pin still resolves in-family.
 //   d. SessionManager.create() pins at birth (pinnedModel === model, non-empty).
 //   e. setModel() re-pins pin + display model and PERSISTS both.
 //   f. load() restores the pin (round-trip through _serializeAll JSON).
+//   i-n. #vv34 exact versions: catalog, dates, chain of one, pinEsatto through
+//      disk and trash, /api/models, plain sentence in the chat; the ONE model
+//      menu (chat chip and New Session box) and what a birth is pinned to.
 // Pure unit test — no server, no CLI spawn, scratch store in tmpdir.
 // =============================================================================
 
@@ -18,7 +21,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// ERMETICO (2026-09-27, ). Prima questo test leggeva il
+// ERMETICO (2026-09-27, Council 94). Prima questo test leggeva il
 // ~/.claude/settings.json VERO attraverso readSettingsModel(): il 26/09 il proprietario ha
 // scelto `claude-opus-5-5` col /model, e il test (che si dichiara PURO) è
 // diventato rosso — e con lui il passo 3/7 del cancello, per TUTTI i commit.
@@ -35,6 +38,7 @@ function writeFakeSettings(model) {
   fs.writeFileSync(FAKE_SETTINGS, JSON.stringify(model ? { model } : {}, null, 2));
 }
 const REAL_HOME = process.env.HOME;
+process.env.SESSION_TRASH_DIR = path.join(FAKE_HOME, 'trash'); // mai il cestino vero
 process.env.HOME = FAKE_HOME;
 process.env.USERPROFILE = FAKE_HOME;
 delete process.env.CLAUDE_MODEL; // nemmeno l'env del chiamante deve spostare la prova
@@ -42,7 +46,7 @@ writeFakeSettings('claude-fable-5[1m]');
 assert.strictEqual(os.homedir(), FAKE_HOME, 'la casa del test deve essere quella finta');
 assert.notStrictEqual(os.homedir(), REAL_HOME, 'mai la casa vera');
 
-const { resolveModelChain, listSelectableModels, familyOf, displayModelFor, FAMILY_NEWEST, MODEL_FAMILIES } = require('../server/model-fallback');
+const { resolveModelChain, familyOf, displayModelFor, FAMILY_NEWEST, MODEL_FAMILIES } = require('../server/model-fallback');
 const { SessionManager } = require('../server/session-manager');
 
 // a. pin wins over everything
@@ -67,19 +71,8 @@ const { SessionManager } = require('../server/session-manager');
   assert.ok(chain.includes('claude-opus-4-8'), 'legacy fallback present');
 }
 
-// c. picker list — FAMIGLIE (round #4) minus Haiku (round #6, 2026-08-16) and
-// minus Sonnet (2026-08-19): the CLICKABLE set is Fable/Opus, offered to both
-// the topbar chip and the Super-Agent spawn selector. Both dropped families stay
-// in MODEL_FAMILIES (and thus in familyOf/displayModelFor/the automatic fallback
-// path) — they are only unclickable. This test is the guard for exactly that
-// distinction: trimming the menu must never trim what the app can RESOLVE,
-// or every session already pinned to one would break on its next spawn.
+// c. Sonnet and Haiku: old family pins must keep resolving.
 {
-  const models = listSelectableModels();
-  assert.deepStrictEqual(models, ['fable', 'opus'],
-    'picker offers the two clickable families, Fable first');
-  assert.ok(!models.includes('haiku'), 'Haiku is NOT hand-pickable');
-  assert.ok(!models.includes('sonnet'), 'Sonnet is NOT hand-pickable (2026-08-19)');
   assert.ok(MODEL_FAMILIES.includes('haiku'),
     'Haiku still a known family (internal resolution/fallback intact)');
   assert.ok(MODEL_FAMILIES.includes('sonnet'),
@@ -209,7 +202,304 @@ const { SessionManager } = require('../server/session-manager');
   assert.strictEqual(resolveModelChain()[0], 'claude-opus-4-8', 'broken settings → legacy default');
 }
 
-process.env.HOME = REAL_HOME;
-try { fs.rmSync(FAKE_HOME, { recursive: true, force: true }); } catch {}
+// h. #97vf (22/12/2026, «Switch both now»): le famiglie puntano ai modelli
+// nuovi sondati vivi (Opus 5.6, Fable 5.2 col tier 1M) e la scala tiene i
+// vecchi SOTTO: Fable 5.2 → Fable 5 → Opus 5.5 → Opus 5 → Opus 4-8. Rossa sul
+// vecchio (FAMILY_NEWEST 5-5 / fable-5, scala senza opus-5-5 né gradino fable).
+{
+  writeFakeSettings('claude-opus-5-6');
+  assert.strictEqual(FAMILY_NEWEST.opus, 'claude-opus-5-6', 'opus = Opus 5.6');
+  assert.strictEqual(FAMILY_NEWEST.fable, 'claude-fable-5-2[1m]', 'fable = Fable 5.2, finestra 1M');
+  assert.deepStrictEqual(resolveModelChain('fable'),
+    ['claude-fable-5-2[1m]', 'claude-fable-5[1m]', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8'],
+    'scala fable: il Fable vecchio prima degli Opus');
+  assert.deepStrictEqual(resolveModelChain('opus'),
+    ['claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8'],
+    'scala opus: 5.5 subito sotto 5.6');
+  assert.deepStrictEqual(resolveModelChain(),
+    ['claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8'],
+    'nessun pin → la scelta del settings, stessa scala');
+  // un pin preciso vecchio resta suo (le sessioni già nate non cambiano modello)
+  assert.strictEqual(resolveModelChain('claude-opus-5-5')[0], 'claude-opus-5-5');
+  assert.strictEqual(resolveModelChain('claude-fable-5[1m]')[0], 'claude-fable-5[1m]');
+  // il motore troppo vecchio per un modello è un guasto d'avvio → si ripiega
+  const { FALLBACK_ERROR_RE } = require('../server/model-fallback');
+  assert.ok(FALLBACK_ERROR_RE.test("API Error: 400 Claude Code 2.1.283 does not support this model; version 2.1.290 or newer is required."),
+    'motore vecchio → gradino successivo');
+}
 
-console.log('model-pin.test.js: PASS (a,a2,b,c,d,e,f,g) — casa finta, settings finto');
+// i. #vv34 (24/12/2026, the owner: «I should see just the specific models»; Sonnet and
+// Haiku «only the best version»): the catalog. A model leaves by itself on its date.
+const mf = require('../server/model-fallback');
+const UNDICI = ['fable-5-2', 'fable-5-1', 'fable-5', 'opus-5-6', 'opus-5-5', 'opus-5', 'opus-4-8', 'opus-4-7', 'opus-4-6', 'sonnet-5-6', 'haiku-5-5']
+  .map((x) => 'claude-' + x);
+{
+  const oggi = new Date('2026-12-24T12:00:00Z');
+  assert.deepStrictEqual(mf.listExactModels(oggi), UNDICI);
+  // Sonnet/Haiku: the first one not retired, whatever sits below it
+  const con = (...righe) => mf.listExactModels(oggi, righe.map(([id, finoAl]) => ({ id: 'claude-' + id, finoAl: finoAl || '2028-01-01' })));
+  assert.deepStrictEqual(con(['opus-5-6'], ['opus-5-5'], ['sonnet-5-7'], ['sonnet-5-6'], ['haiku-6'], ['haiku-5-5']),
+    ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-7', 'claude-haiku-6'], 'a newer line replaces the old one; Opus keeps all');
+  assert.deepStrictEqual(con(['sonnet-5-7', '2026-12-24'], ['sonnet-5-6']), ['claude-sonnet-5-6'], 'newest retired: the next one');
+  const il = (d) => mf.listExactModels(new Date(d)).includes('claude-opus-4-6'); // finoAl 2027-02-05
+  assert.deepStrictEqual([il('2027-02-04T12:00:00Z'), il('2027-02-05T12:00:00Z'), il('2027-02-06T12:00:00Z')],
+    [true, false, false], 'offered the day before, gone on the date and after');
+  for (const m of mf.EXACT_MODELS) assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(m.finoAl), m.id + ' has a date');
+  // #7h6f: a bare family starts on the model the menu shows first for it
+  assert.deepStrictEqual(FAMILY_NEWEST, { fable: 'claude-fable-5-2[1m]', opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5' });
+  for (const f of MODEL_FAMILIES) {
+    assert.strictEqual(FAMILY_NEWEST[f].replace('[1m]', ''), UNDICI.find((id) => familyOf(id) === f), f + ' = first row of the menu');
+  }
+  assert.strictEqual(resolveModelChain('sonnet')[0], 'claude-sonnet-5-6');
+  assert.strictEqual(resolveModelChain('haiku')[0], 'claude-haiku-5-5');
+}
+
+// j. exact = that model alone; a default-born session keeps the ladder
+{
+  assert.deepStrictEqual(resolveModelChain('claude-opus-4-7', { esatto: true }), ['claude-opus-4-7']);
+  assert.deepStrictEqual(resolveModelChain('claude-fable-5-2', { esatto: true }), ['claude-fable-5-2'], 'no FAMILY_PREVIOUS either');
+  assert.deepStrictEqual(resolveModelChain('claude-opus-5-6', { esatto: false }),
+    ['claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8']);
+}
+
+// k. pinEsatto: set by setModel, through disk, trash and DTO; the spawn gets the chain
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-pin-vv34-'));
+  const store = path.join(dir, 'sessions.json');
+  const mgr = new SessionManager(store);
+  const id = mgr.create({ title: 'vv34', workingDirectory: dir }).id;
+  const chainAlSpawn = (m, sid) => {
+    let chain = null;
+    m._spawnClaude = (o) => { chain = o.modelChain; return { stdin: null }; };
+    m.sendMessage(sid, 'ciao');
+    m.sessions.get(sid).process = null;
+    return chain;
+  };
+  assert.strictEqual(mgr.sessions.get(id).pinEsatto, false, 'born on the default: not exact');
+  assert.ok(chainAlSpawn(mgr, id).length > 1, 'born on the default: the ladder stays');
+  assert.strictEqual(mgr.setModel(id, 'opus').pinEsatto, false, 'a family is not exact');
+  const dto = mgr.setModel(id, 'claude-opus-4-7');
+  assert.deepStrictEqual([dto.pinEsatto, dto.pinnedModel, dto.model], [true, 'claude-opus-4-7', 'claude-opus-4-7']);
+  assert.deepStrictEqual(chainAlSpawn(mgr, id), ['claude-opus-4-7'], 'the spawn runs that model or nothing');
+
+  fs.writeFileSync(store, mgr._serializeAll());
+  const mgr2 = new SessionManager(store);
+  mgr2.load();
+  assert.strictEqual(mgr2.sessions.get(id).pinEsatto, true, 'survives a restart');
+  mgr2._writeTrash(mgr2.sessions.get(id));
+  mgr2.sessions.delete(id);
+  assert.strictEqual(mgr2.restoreTrash(id).pinEsatto, true, 'survives the trash');
+  assert.strictEqual(mgr2.setModel(id, 'fable').pinEsatto, false, 'back to a family: exact off');
+  for (const m of [mgr, mgr2]) if (m._saveTimer) clearTimeout(m._saveTimer);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// l. the real routes: /api/models = the 11 and what a family is today; PATCH accepts every id
+{
+  const rotte = {};
+  const app = {};
+  for (const v of ['get', 'post', 'patch', 'delete', 'put', 'use']) app[v] = (p, ...f) => { rotte[v + ' ' + p] = f[f.length - 1]; };
+  const visti = [];
+  require('../server/rotte-sessioni').monta(app, {
+    manager: { setModel: (id, m) => { visti.push(m); return { model: m }; } },
+    ATTACHMENTS_DIR: FAKE_HOME, broadcastSessionModelChanged: () => {}, getWss: () => null,
+  });
+  let corpo = null;
+  const res = { json: (o) => { corpo = o; }, status() { return this; } };
+  rotte['get /api/models']({}, res);
+  assert.deepStrictEqual(corpo, {
+    models: mf.listExactModels(),
+    families: { fable: FAMILY_NEWEST.fable, opus: 'claude-opus-5-6', sonnet: FAMILY_NEWEST.sonnet, haiku: FAMILY_NEWEST.haiku },
+    default: 'claude-opus-5-6',
+  });
+  for (const m of mf.EXACT_MODELS) rotte['patch /api/sessions/:id/model']({ params: { id: 'x' }, body: { model: m.id } }, res);
+  assert.deepStrictEqual(visti, mf.EXACT_MODELS.map((m) => m.id), 'the route accepts every catalog id');
+}
+
+// n. ONE menu (real sessioni-launcher.js and topbar.js on a fake page): the chat chip
+// and the New Session box give the same 11 rows; what a birth is pinned to, and when.
+async function menuUnico() {
+  const vm = require('vm');
+  const leggi = (f) => fs.readFileSync(path.join(__dirname, '../public/js', f), 'utf8');
+  const risposta = { models: UNDICI, families: { fable: 'claude-fable-5-2[1m]', opus: 'claude-opus-5-6' } };
+  const giro = () => new Promise((r) => setImmediate(r));
+
+  function pagina({ copia = risposta, server = () => Promise.resolve(risposta), alto = 780, chip = { top: 20, bottom: 50, left: 260 } } = {}) {
+    let menu = null;
+    const ordine = [], nati = [];
+    const nodo = (tag) => {
+      const figli = {};
+      const n = { tag, style: {}, innerHTML: '', figli: [], isConnected: true, offsetWidth: 180,
+        get offsetHeight() { return 18 + 44 * (n.innerHTML.match(/class="mp-row"/g) || []).length; },
+        classList: { add() {}, remove() {}, contains: () => false },
+        querySelector: (q) => figli[q] || (figli[q] = {}), getBoundingClientRect: () => chip,
+        appendChild(f) { n.figli.push(f); }, insertAdjacentElement() {}, addEventListener: (t, f) => { n['su' + t] = f; },
+        contains: (x) => x === n, focus() {}, remove() { n.isConnected = false; if (menu === n) menu = null; } };
+      return n;
+    };
+    const w = {
+      sessions: [], activeSessionId: null, innerWidth: 360, innerHeight: alto, addEventListener() {}, removeEventListener() {},
+      IC: {}, matchMedia: () => ({ matches: true }), escapeHtml: (x) => x, renderSessionList() {}, showToast() {},
+      createSession: async () => { w.sessions.push({ id: 'nuova' }); return 'nuova'; },
+      api: (m, p, b) => { if (p === '/models') return server(); ordine.push(m + ' ' + p + (b.model ? ' ' + b.model : '')); return Promise.resolve({ model: b.model }); },
+    };
+    const doc = { createElement: nodo, addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [], querySelector: () => null,
+      body: { appendChild: (n) => { menu = n; } }, getElementById: () => null };
+    const ctx = vm.createContext({ window: w, document: doc, localStorage: { getItem: (k) => (k === '151-modelli' && copia ? JSON.stringify(copia) : null), setItem() {} },
+      IC: {}, FLEET_TYPE_BY_KEY: {}, console, setTimeout: () => {}, clearTimeout() {}, WebSocket: {}, ordine, chip: () => barra, apiPatch: (p, b) => w.api('PATCH', p.replace('/api', ''), b), pollModel() {} });
+    const barra = nodo('span');
+    const lista = leggi('sessioni-lista.js');
+    vm.runInContext(lista.slice(lista.indexOf('function prettifyModelId'), lista.indexOf('// ── LAVORI IN SOTTOFONDO')) + '\nwindow.prettifyModelId = prettifyModelId;', ctx);
+    vm.runInContext(leggi('sessioni-launcher.js') + "\nwaitForWsReady = async () => {}; _mandaPrimo = (id, t) => { ordine.push('messaggio ' + t); };", ctx);
+    const barraJs = leggi('topbar.js');
+    vm.runInContext(barraJs.slice(barraJs.indexOf('  function toggleModelPopup'), barraJs.indexOf('  function pollAll')) + '\nwindow.toccaChip = toggleModelPopup;', ctx);
+    const lancia = w._launchTeam;
+    w._launchTeam = (k, t, m) => { nati.push([k, m]); return lancia(k, t, m); };
+    const righe = () => menu && [...menu.innerHTML.matchAll(/data-model="([^"]+)" data-active="(.)"[^>]*><span class="mp-label">([^<]+)/g)];
+    return {
+      w, ordine, nati, menu: () => menu,
+      ids: () => righe().map((m) => m[1]), nomi: () => righe().map((m) => m[3]), accese: () => righe().filter((m) => m[2] === '1').map((m) => m[1]),
+      chip(sess) { w.sessions = [Object.assign({ id: 's' }, sess)]; w.activeSessionId = 's'; w.toccaChip(); },
+      scegli(id) { menu.suclick({ target: { closest: () => ({ dataset: { model: id } }) } }); },
+      casella(k) {
+        const scheda = nodo('button');
+        let casella = null;
+        scheda.insertAdjacentElement = (_dove, x) => { casella = x; };
+        w._toggleAgentCompose(scheda, k);
+        const azioni = casella.figli[1].figli;
+        return { modello: azioni[0], manda: azioni[azioni.length - 1], nome: () => azioni[0].querySelector('.acm-label').textContent };
+      },
+    };
+  }
+
+  // the chip: 11 exact rows, no titles, the check on the model really running
+  const c = pagina();
+  c.chip({ model: 'claude-opus-5-6', pinnedModel: 'opus', pinEsatto: false });
+  assert.deepStrictEqual(c.ids(), UNDICI);
+  assert.deepStrictEqual(c.nomi().filter((_, i) => [0, 3, 9, 10].includes(i)), ['Fable 5.2', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5']);
+  assert.ok(!/mp-title/.test(c.menu().innerHTML), 'no titles');
+  assert.deepStrictEqual(c.accese(), ['claude-opus-5-6'], 'pinned on a family: the check on the version that runs');
+  c.w.toccaChip();
+  assert.strictEqual(c.menu(), null, 'a second tap closes it');
+  c.chip({ model: 'claude-FABLE-5-2[1m]' });
+  assert.deepStrictEqual(c.accese(), ['claude-fable-5-2'], '[1m] and case ignored');
+  c.scegli('claude-opus-5-5');
+  assert.deepStrictEqual([c.ordine, c.menu()], [['PATCH /sessions/s/model claude-opus-5-5'], null]);
+
+  // the box: same rows, the default by name; no tap = the family, a tap = that id
+  for (const [k, famiglia, nome] of [['director', 'fable', 'Fable 5.2'], ['council', 'opus', 'Opus 5.6'], ['overseer', 'opus', 'Opus 5.6'], ['apps', 'opus', 'Opus 5.6']]) {
+    const p = pagina();
+    if (k === 'apps') p.w.applySuperAgents({ apps: { on: true } });
+    const box = p.casella(k);
+    assert.strictEqual(box.nome(), nome, k + ': the button says the exact name');
+    box.modello.onclick();
+    assert.deepStrictEqual(p.ids(), UNDICI, k + ': the same 11 rows as the chip');
+    assert.deepStrictEqual(p.accese(), [risposta.families[famiglia].replace('[1m]', '')]);
+    box.manda.onclick();
+    assert.deepStrictEqual(p.nati, [[k, famiglia]], k + ': untouched = born on the family');
+  }
+  const t = pagina(), box = t.casella('director');
+  box.modello.onclick();
+  t.scegli('claude-opus-5-5');
+  assert.strictEqual(box.nome(), 'Opus 5.5');
+  box.modello.onclick();
+  assert.deepStrictEqual(t.accese(), ['claude-opus-5-5']);
+  box.manda.onclick();
+  for (let i = 0; i < 5; i++) await giro();
+  assert.deepStrictEqual(t.nati, [['director', 'claude-opus-5-5']]);
+  assert.strictEqual(t.ordine[0], 'PATCH /sessions/nuova/model claude-opus-5-5', 'pinned first');
+  assert.strictEqual(t.ordine[t.ordine.length - 1], 'messaggio /director', 'then the first message');
+
+  // never had a list: only today's model, then the real rows arrive in the open menu
+  let arriva;
+  const v = pagina({ copia: null, server: () => new Promise((r) => { arriva = r; }) });
+  v.chip({ model: 'claude-opus-5-6' });
+  assert.deepStrictEqual(v.ids(), ['claude-opus-5-6']);
+  arriva(risposta); await giro(); await giro();
+  assert.deepStrictEqual(v.ids(), UNDICI);
+  // PC off, a copy on the phone: the real list
+  const off = pagina({ server: () => Promise.reject(new Error('offline')) });
+  off.chip({ model: 'claude-opus-5-6' }); await giro();
+  assert.deepStrictEqual(off.ids(), UNDICI);
+
+  // the place: below, above, or where it fits; always inside the screen (502 px tall)
+  const posto = (chip, alto) => { const p = pagina({ chip, alto }); p.chip({ model: 'x' }); const s = p.menu().style; return [s.top, s.left, s.maxHeight]; };
+  assert.deepStrictEqual(posto({ top: 20, bottom: 50, left: 260 }, 780), ['56px', '172px', '764px'], 'under the chip');
+  assert.deepStrictEqual(posto({ top: 655, bottom: 685, left: 25 }, 780), ['147px', '25px', '764px'], 'above the New Session button');
+  assert.deepStrictEqual(posto({ top: 330, bottom: 360, left: 25 }, 780), ['270px', '25px', '764px'], 'neither: whole, against the bottom');
+  assert.deepStrictEqual(posto({ top: 330, bottom: 360, left: 25 }, 420)[2], '404px', 'keyboard up: it scrolls inside');
+}
+
+// m. an exact model that can't run: no hop, and the chat says it in plain words.
+// The real ModelFallbackProc + stream-handler, with fake attempts.
+(async () => {
+  const { EventEmitter } = require('events');
+  const { PassThrough } = require('stream');
+  const createStreamHandler = require('../server/stream-handler');
+  const MANCA = "There's an issue with the selected model (claude-opus-4-7). It may not exist or you may not have access to it.";
+  const FRASE = "Opus 4.7 can't run right now: it is not available on this plan or has been retired. "
+    + 'This session stays on it — pick another model from the model menu to continue.';
+
+  // esito: { righe, stderr, code, error } of every attempt
+  async function turno(session, chain, esito) {
+    const provati = [], detti = [];
+    let finale = null;
+    const { spawnStreamHandler } = createStreamHandler({
+      manager: {
+        sessions: new Map([['s', Object.assign({ history: [] }, session)]]),
+        startStream() {}, noteRunningModel() {}, setClaudeSessionId() {}, addTokensUsed() {}, appendStreamText() {},
+        finishMessage: (_id, t) => { finale = t; },
+      },
+      sendToSession: (_s, m) => detti.push(m), broadcastSessionStatus() {}, getPluginManager: () => null,
+    });
+    await new Promise((ok) => {
+      const proc = new mf.ModelFallbackProc({
+        models: chain,
+        spawnAttempt: (model) => {
+          provati.push(model);
+          const p = Object.assign(new EventEmitter(), { pid: 1, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+          setImmediate(() => {
+            for (const r of esito.righe || []) p.stdout.write(JSON.stringify(r) + '\n');
+            if (esito.stderr) p.stderr.write(esito.stderr);
+            setImmediate(() => { if (esito.error) p.emit('error', new Error(esito.error)); p.emit('close', esito.code, null); });
+          });
+          return p;
+        },
+      });
+      spawnStreamHandler(proc, 's');
+      proc.on('error', () => {});
+      proc.on('close', () => setImmediate(ok));
+    });
+    return { provati, finale, detti };
+  }
+  const esatta = { pinEsatto: true, pinnedModel: 'claude-opus-4-7' };
+  const catena = resolveModelChain(esatta.pinnedModel, { esatto: true });
+  const parla = (t, err) => [
+    { type: 'assistant', message: { id: 'm', content: [{ type: 'text', text: t }] } },
+    { type: 'result', subtype: 'success', is_error: err, result: t },
+  ];
+
+  // the SDK engine: synthetic text + result is_error, closes with code 0
+  const sdk = await turno(esatta, catena, { righe: parla(MANCA, true), code: 0 });
+  assert.deepStrictEqual(sdk.provati, ['claude-opus-4-7'], 'one attempt, no hop');
+  assert.strictEqual(sdk.finale, MANCA + '\n\n' + FRASE, 'saved in the chat history');
+  assert.strictEqual(sdk.detti.find((m) => m.type === 'done').fullResponse, sdk.finale, 'and shown live');
+  // the CLI: text on stderr, or a process error
+  const cli = await turno(esatta, catena, { stderr: 'API Error: 404 not_found_error', code: 1 });
+  assert.deepStrictEqual([cli.provati, cli.finale], [['claude-opus-4-7'], FRASE]);
+  const err = await turno(esatta, catena, { error: 'model_not_found', code: 1 });
+  assert.deepStrictEqual([err.provati, err.finale, err.detti.some((m) => m.type === 'error')], [['claude-opus-4-7'], FRASE, false]);
+  // a usage limit: today's message, no hop
+  const lim = await turno(esatta, catena, { righe: [{ type: 'result', is_error: true, result: 'Claude AI usage limit reached|1' }], code: 1 });
+  assert.deepStrictEqual([lim.provati, lim.finale], [['claude-opus-4-7'], 'Claude AI usage limit reached|1']);
+  // a good answer that talks about it, and a session that is not exact: untouched
+  assert.strictEqual((await turno(esatta, catena, { righe: parla(MANCA, false), code: 0 })).finale, MANCA);
+  const nata = await turno({ pinEsatto: false, pinnedModel: 'claude-opus-5-6' }, ['a', 'b'], { stderr: 'model_not_found', code: 1 });
+  assert.deepStrictEqual([nata.provati, nata.finale], [['a', 'b'], ''], 'the ladder still climbs');
+
+  await menuUnico();
+
+  process.env.HOME = REAL_HOME;
+  try { fs.rmSync(FAKE_HOME, { recursive: true, force: true }); } catch {}
+  console.log('model-pin.test.js: PASS (a…n) — casa finta, settings finto');
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -1,8 +1,8 @@
 'use strict';
-// [2026-10-09] il proprietario: «tutto ciò che la sessione scrive per me (domande, prompt
+// [2026-10-09] Il proprietario: «tutto ciò che la sessione scrive per me (domande, prompt
 // da incollare, istruzioni) deve stare fuori dalla tendina, sempre». Prova PURA
-// dello stream-handler vero coi messaggi veri di oggi
-// (tests/fixtures/esempi, messaggi di esempio).
+// dello stream-handler vero coi messaggi veri del Director 117 di oggi
+// (tests/fixtures/director117-0910, nomi delle famiglie anonimizzati).
 // Caso vero: alle 9:16 una risposta intera col prompt da incollare è finita in
 // «▶ Passaggi» — l'agente in background ha fatto ripartire il turno e il testo
 // dopo è diventato «la risposta».
@@ -12,11 +12,11 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { Readable } = require('stream');
 const createStreamHandler = require('../server/stream-handler');
-const { perNico } = createStreamHandler;
+const { perUtente } = createStreamHandler;
 const PN = require('../public/js/per-utente.js');
 let ok = 0;
 const check = (c, l) => { assert.ok(c, l); ok++; };
-const F = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', 'esempi', n), 'utf8');
+const F = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', 'director117-0910', n), 'utf8');
 
 function run(lines) {
   return new Promise((resolve) => {
@@ -54,7 +54,7 @@ const UTENTE = (t) => ({ type: 'user', message: { content: t } });
       A([T(F('0919-dopo-avviso.md'))]), { type: 'result' },
     ]);
     check(done.fullResponse.includes('Incolla questo nella sessione del controllo'), '(1) il prompt da incollare è nella risposta, non nella tendina');
-    check(done.fullResponse.includes('```\nDecisioni prese:'), '(1) il blocco del prompt c\'è intero');
+    check(done.fullResponse.includes('```\nDecisioni di '), '(1) il blocco del prompt c\'è intero');
     check(done.fullResponse.indexOf('Hai ragione sulla firma') < done.fullResponse.indexOf('Ho corretto la regola'), '(1) nell\'ordine in cui è stato scritto');
     check(done.steps.length === 0, '(1) tendina vuota: ' + JSON.stringify(done.steps).slice(0, 80));
     check(finished[0][1] === done.fullResponse && finished[0][4].length === 0, '(1) anche la storia salvata la tiene fuori');
@@ -64,9 +64,9 @@ const UTENTE = (t) => ({ type: 'user', message: { content: t } });
     const { done } = await run([
       A([T('Sto capendo perché il riporto della nota di stamattina si è fermato; poi ti scrivo.')]), A([U(1)]), R(1),
       A([T('Sto mettendo il problema della nota nella lista delle cose da fare, poi ti preparo il messaggio per la squadra.')]), A([U(2)]), R(2),
-      A([T('☀️ Agent 7 — Stamattina la nota di oggi non è nata da sola.')]),
+      A([T('☀️ Director 117 — Stamattina la nota di oggi non è nata da sola.')]),
     ]);
-    check(done.steps.length === 2 && done.fullResponse === '☀️ Agent 7 — Stamattina la nota di oggi non è nata da sola.', '(2) i passaggi brevi restano ripiegati');
+    check(done.steps.length === 2 && done.fullResponse === '☀️ Director 117 — Stamattina la nota di oggi non è nata da sola.', '(2) i passaggi brevi restano ripiegati');
   }
   // (3) La riga in inglese delle 9:04 (ha un «—» ma niente firma): tendina.
   {
@@ -88,22 +88,22 @@ const UTENTE = (t) => ({ type: 'user', message: { content: t } });
     const sette = F('0922-sette-scelte.md');
     const { done } = await run([A([T(sette)]), { type: 'result', result: sette }]);
     check(done.fullResponse === sette && done.steps.length === 0, '(6) le 7 scelte arrivano intere');
-    check(/7\. Il vecchio visore/.test(done.fullResponse), '(6) fino alla settima');
+    check(/7\. Il vecchio 151 Viewer/.test(done.fullResponse), '(6) fino alla settima');
   }
   // (7) Il riconoscitore da solo.
-  check(perNico(F('0916-risposta-col-prompt.md')), '(7) risposta firmata col prompt');
-  check(perNico('☀️ Agent 7 — Fatto.'), '(7) la firma della squadra');
-  check(perNico('Scegli tu:\n- A) sopra\n- B) sotto'), '(7) un elenco');
-  check(!perNico('Aspetto il timer.'), '(7) «aspetto» non è per il proprietario');
-  check(!perNico('Controllo il server.'), '(7) «controllo» non è per il proprietario');
-  check(!perNico(''), '(7) vuoto');
+  check(perUtente(F('0916-risposta-col-prompt.md')), '(7) risposta firmata col prompt');
+  check(perUtente('☀️ Director 117 — Fatto.'), '(7) la firma della squadra');
+  check(perUtente('Scegli tu:\n- A) sopra\n- B) sotto'), '(7) un elenco');
+  check(!perUtente('Aspetto il timer.'), '(7) «aspetto» non è per il proprietario');
+  check(!perUtente('Controllo il server.'), '(7) «controllo» non è per il proprietario');
+  check(!perUtente(''), '(7) vuoto');
   // (8) Collaudo del proprietario 9:47: la risposta delle 9:19 era GIÀ SALVATA divisa
   // (prompt delle 9:16 nei passaggi). La chat la sistema a schermo.
   {
     const salvata = { role: 'assistant', content: F('0919-finale.md') + '\n\n' + F('0919-dopo-avviso.md'), steps: [F('0916-risposta-col-prompt.md')] };
     const r = PN.ripiega(salvata.content, salvata.steps);
     check(r.steps.length === 0, '(8) la tendina della risposta salvata si svuota');
-    check(r.content.startsWith('☀️ Agent 7 — Hai ragione sulla firma') && r.content.includes('Incolla questo nella sessione del controllo:') && r.content.includes('```\nDecisioni prese:'), '(8) il prompt torna nella risposta, per primo');
+    check(r.content.startsWith('☀️ Director 117 — Hai ragione sulla firma') && r.content.includes('Incolla questo nella sessione del controllo:') && r.content.includes('```\nDecisioni di '), '(8) il prompt torna nella risposta, per primo');
     check(r.content.includes('Ho corretto la regola'), '(8) e la risposta di dopo resta');
     const r2 = PN.ripiega(r.content, r.steps);
     check(r2.content === r.content && r2.steps.length === 0, '(8) rifarlo non cambia niente');
@@ -114,8 +114,8 @@ const UTENTE = (t) => ({ type: 'user', message: { content: t } });
   {
     const rd = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     check(rd('server/stream-handler.js').includes("require('../public/js/per-utente.js')"), '(9) il server usa il posto solo');
-    check(/PerNico\.ripiega\(entry\.content, entry\.steps\)/.test(rd('public/js/core.js')), '(9) la cronologia (anche la copia del telefono) passa dalla regola');
-    check(/PerNico\.ripiega\(_serverFull, msg\.steps\)/.test(rd('public/js/ws.js')), '(9) la risposta in diretta passa dalla regola');
+    check(/PerUtente\.ripiega\(entry\.content, entry\.steps\)/.test(rd('public/js/core.js')), '(9) la cronologia (anche la copia del telefono) passa dalla regola');
+    check(/PerUtente\.ripiega\(_serverFull, msg\.steps\)/.test(require('./fixtures/sorgenti').wsConRami() /* #98fa: ws.js e i suoi rami */), '(9) la risposta in diretta passa dalla regola');
     const idx = rd('public/index.html');
     check(idx.indexOf('js/per-utente.js') > -1 && idx.indexOf('js/per-utente.js') < idx.indexOf('js/core.js'), '(9) caricato prima di core.js');
     check(rd('public/sw.js').includes("'/js/per-utente.js'"), '(9) nel guscio offline');

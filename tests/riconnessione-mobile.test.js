@@ -6,7 +6,7 @@
  *
  * IL GUASTO CHE SORVEGLIA (misurato il 15/09, non ipotizzato):
  * il telefono del proprietario non sta sul Wi-Fi di casa, sta su rete mobile (endpoint
- * 37.161.63.197 = l'operatore). Su quella strada una prova di raggiungibilità
+ * 203.0.113.7 = l'operatore). Su quella strada una prova di raggiungibilità
  * paga IN SERIE la radio che si sveglia da Doze, la risoluzione MagicDNS e poi
  * TCP. `probeServer` aveva 1500ms: un collegamento soltanto LENTO sforava su
  * OGNI candidato, `findBestServer` concludeva «No candidates reachable» e
@@ -14,7 +14,7 @@
  * Quello è il «riprende da sola solo dopo un po'» che il proprietario sente ogni giorno,
  * ed è codice nostro.
  *
- * DUE ROSSE RICHIESTE ESPLICITAMENTE DA il proprietario, e provate rimettendo il codice
+ * DUE ROSSE RICHIESTE ESPLICITAMENTE DAL PROPRIETARIO, e provate rimettendo il codice
  * sbagliato prima di consegnare:
  *   1. timeout rimesso a 1,5s            ⇒ ROSSA (sezione A)
  *   2. il ramo «keeping» che torna senza
@@ -77,7 +77,7 @@ function funcBody(src, name) {
 }
 
 const coreRaw = read('core.js');
-const wsRaw = read('ws.js');
+const wsRaw = ['ws.js', 'ws-ritorno.js'].map(read).join('\n'); // #98fa: la connessione e il ritorno all'app (ex ws.js unico)
 const core = stripComments(coreRaw);
 const ws = stripComments(wsRaw);
 
@@ -140,8 +140,8 @@ check(
   'tenere l\'ultimo indirizzo e giusto: quello che mancava era DIRLO'
 );
 
-// findBestServer non deve MAI rigettare: tre chiamanti (init.js, ws.js
-// _reconnectNow, ws.js) si appoggiano a questa proprieta per proseguire comunque.
+// findBestServer non deve MAI rigettare: tre chiamanti (init.js, ws-ritorno.js
+// _reconnectNow, ws.js onclose) si appoggiano a questa proprieta per proseguire comunque.
 check(
   'findBestServer non rigetta mai di proposito (nessun throw nel corpo)',
   !!bestBody && !/\bthrow\b/.test(bestBody),

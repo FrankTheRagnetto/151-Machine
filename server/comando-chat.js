@@ -1,10 +1,10 @@
 'use strict';
-// Comandi nella chat («can we make it so I can run normal
+// Comandi nella chat (il proprietario, 07/11/2026: «can we make it so I can run normal
 // commands in chat too? Always have to write run?»).
 //
 // Un messaggio che comincia con «!» non va a Claude: il PC lo esegue subito
 // (bash -lc, nella cartella della sessione), l'uscita compare nella chat come
-// messaggio «PC», e Claude risponde da solo subito dopo (,
+// messaggio «PC», e Claude risponde da solo subito dopo (il proprietario 08/11/2026,
 // scelta A: «Always reply after a ! command»), senza nessuna bolla «tu»; se
 // Claude sta già lavorando, l'uscita gli arriva in testa al suo prossimo turno.
 // Se il comando chiede sudo, il guscio di tools/sudo-telefono
@@ -16,13 +16,14 @@
 const { spawn } = require('child_process');
 const os = require('os');
 const crypto = require('crypto');
+const proprietario = require('./proprietario');
 
 const MAX_OUT = 200 * 1024;
 const TIMEOUT_S = 600;          // pacman -Syu ci sta; la casella di sudo aspetta 120 s
 const MAX_CMD = 4000;
 const PER_CLAUDE = 8000;        // quanta uscita vede Claude (la coda, che dice com'è finita)
-// Il turno che parte da solo dopo il comando.
-const RISVEGLIO = 'The user just ran the command above themselves with «!». Reply to them now about its result in plain words; if it was a step you asked them for, carry on with the work.';
+// Il turno che parte da solo dopo il comando (il proprietario 08/11/2026, scelta A).
+const RISVEGLIO = proprietario.Testo + ' just ran the command above ' + proprietario.stesso + ' with «!». Reply to ' + proprietario.lo + ' now about its result in plain words; if it was a step you asked ' + proprietario.lo + ' for, carry on with the work.';
 
 function eComando(testo) {
   return typeof testo === 'string' && /^!\s*\S/.test(testo) && !/^!!/.test(testo);
@@ -76,7 +77,7 @@ function perClaude(cmd, r) {
   let o = (r.out || '').replace(/\s+$/, '');
   if (o.length > PER_CLAUDE) o = '[…cut…]\n' + o.slice(-PER_CLAUDE);
   const esito = r.timedOut ? 'stopped by timeout' : `exit ${r.code === null ? '?' : r.code}`;
-  return `[The user ran this command themselves with «!» in the chat (not you), for context:\n$ ${cmd}\n(${esito})\n${o || '(no output)'}\n]`;
+  return `[${proprietario.Testo} ran this command ${proprietario.stesso} with «!» in the chat (not you), for context:\n$ ${cmd}\n(${esito})\n${o || '(no output)'}\n]`;
 }
 
 function createComandoChat({ manager, sendToSession, run = runCommand, risveglia = null }) {
@@ -93,9 +94,9 @@ function createComandoChat({ manager, sendToSession, run = runCommand, risveglia
     const userEntry = { role: 'user', content: testo, timestamp: Date.now() };
     if (nonce) userEntry.nonce = nonce;
     s.history.push(userEntry);
-    s.lastActivity = new Date(); // una Date come ovunque: _serializeAll chiama .toISOString()
+    s.lastActivity = new Date(); // una Date come ovunque: _serializeAll chiama .toISOString() (#k4vq)
     manager.saveSync();
-    manda({ type: 'ack', nonce: nonce || null }); // : l'outbox toglie QUESTO messaggio
+    manda({ type: 'ack', nonce: nonce || null }); // #2nsy: l'outbox toglie QUESTO messaggio
     sendToSession(sessionId, { type: 'user_message', content: testo, attachments: [], nonce: nonce || null,
       timestamp: userEntry.timestamp }, { exclude: ws });
 
@@ -119,7 +120,7 @@ function createComandoChat({ manager, sendToSession, run = runCommand, risveglia
     manager.saveSync();
     sendToSession(sessionId, { type: 'comando_esito', id, content, code: r.code, timestamp: entry.timestamp });
     console.log(`[COMANDO] ${sessionId.slice(0, 8)} fine: ${r.timedOut ? 'timeout' : 'exit ' + r.code} in ${r.ms} ms`);
-    // Claude risponde da solo: chi chiama decide se è libero.
+    // Claude risponde da solo (il proprietario 08/11/2026): chi chiama decide se è libero.
     if (typeof risveglia === 'function') {
       try { risveglia(sessionId, RISVEGLIO); } catch (e) { console.error('[COMANDO] Claude non è partito:', e && e.message); }
     }

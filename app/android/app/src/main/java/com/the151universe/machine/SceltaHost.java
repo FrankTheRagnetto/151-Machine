@@ -1,9 +1,9 @@
 package com.the151universe.machine;
 
 /**
- * Quale PC serve l'app [24/12/2026]. Due host: il «principale» (server.url)
- * e la «riserva» (plugins.Riserva.url, stesso codice, altro PC; facoltativa:
- * senza quella voce nella config c'è solo il principale). Un
+ * Quale PC serve l'app [24/12/2026 #qta7]. Il proprietario: «would be very cool if it also
+ * worked from the test computer». Due host: il «principale» (server.url, il PC
+ * di casa) e la «riserva» (plugins.Riserva.url, facoltativa, stesso codice, altro PC). Un
  * host = un'Activity intera (vedi MainActivity.passa); questa classe dice solo
  * QUANDO passare. Chi dice «giù» dell'host in uso resta GiudiceRete.
  *   · sul principale: su → niente, nemmeno una sonda in più; giù → si prova la

@@ -1,7 +1,7 @@
 /* @151/ui — shared design-system kit CSS (P2.2)
  * ONLY the shared components (overlay / modal / button), built from the
- * EXISTING design tokens in main.css (v2 token layer). Sections adopt these
- * then personalize. Do NOT rewrite main.css. */
+ * EXISTING design tokens in base.css (v2 token layer). Sections adopt these
+ * then personalize. Do NOT rewrite base.css and the other page pieces. */
 
 .ui-modal-backdrop {
   position: fixed;
@@ -86,11 +86,11 @@
 .ui-btn-ghost:hover { background: rgba(255, 255, 255, 0.08); }
 
 .ui-btn-danger {
-  background: rgba(248, 113, 113, 0.15);
-  border-color: rgba(248, 113, 113, 0.3);
-  color: #f87171;
+  background: rgba(var(--red-rgb, 248, 113, 113), 0.15);
+  border-color: rgba(var(--red-rgb, 248, 113, 113), 0.3);
+  color: var(--red, #f87171);
 }
-.ui-btn-danger:hover { background: rgba(248, 113, 113, 0.25); }
+.ui-btn-danger:hover { background: rgba(var(--red-rgb, 248, 113, 113), 0.25); }
 
 @keyframes ui-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ui-pop-in {

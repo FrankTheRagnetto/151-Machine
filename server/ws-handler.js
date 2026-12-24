@@ -6,6 +6,7 @@ const PING_INTERVAL = 20000;
 const HIDDEN_LIVENESS_MS = 15 * 60 * 1000;
 const restartReadiness = require('./restart-readiness');
 const schermoSpento = require('./schermo-spento');
+const ruolo = require('./ruolo');
 const { createComandoChat, eComando } = require('./comando-chat');
 
 module.exports = function setupWsHandler(wss, deps) {
@@ -16,9 +17,9 @@ module.exports = function setupWsHandler(wss, deps) {
     sessionMessageQueue, sessionLastJoin, globalProcessedNonces, globalReplayedSet,
     serverState, SERVER_BOOT,
   } = deps;
-  // «!comando» nella chat: lo esegue il PC, non Claude.
+  // «!comando» nella chat (il proprietario 07/11/2026): lo esegue il PC, non Claude.
   // Finito il comando, Claude risponde da solo se è libero, senza bolla «tu»
-  //; l'uscita la mette in testa sendMessage
+  // (il proprietario 08/11/2026, scelta A); l'uscita la mette in testa sendMessage
   // (prendiPerClaude). Se è occupato, la vede al suo prossimo turno.
   const comandoChat = createComandoChat({
     manager, sendToSession,
@@ -50,19 +51,45 @@ module.exports = function setupWsHandler(wss, deps) {
     });
   }
 
+  // [01/12/2026 #mw01] Ferma il turno e chiudi la sua bolla viva sugli ALTRI
+  // schermi. stopMessage mette in cronologia il già scritto («[Stopped by
+  // user]») e il flusso fermato non manda il suo `done` (_userKilled): il
+  // telefono che fermava chiudeva la bolla da sé, il PC che guardava no, e il
+  // primo pezzo della risposta seguente la sovrascriveva (parco giochi
+  // DUE_SPONTANEO=1, scenario «spontaneo»: «Lavoro finito…» sparito dal PC).
+  // Il `done` porta lo stesso testo della cronologia: ricaricando, la chiave combacia.
+  function fermaEChiudi(sid, opts, escludi) {
+    const s = manager.sessions && manager.sessions.get(sid);
+    const prima = s && Array.isArray(s.history) ? s.history.length : 0;
+    const esito = manager.stopMessage(sid, opts);
+    const e = s && Array.isArray(s.history) && s.history.length > prima ? s.history[s.history.length - 1] : null;
+    if (e && e.role === 'assistant' && String(e.content || '').trim()) {
+      sendToSession(sid, { type: 'done', fullResponse: e.content }, escludi ? { exclude: escludi } : undefined);
+    }
+    return esito;
+  }
+
   // Un messaggio del proprietario entra in una sessione: dal socket (handleMessage) o
-  // dal server stesso (dettatura «Invia mentre registri»: il testo parte
+  // dal server stesso (#q8fs, dettatura «Invia mentre registri»: il testo parte
   // anche se il telefono è già chiuso). ws = null → nessun ack, eco a tutti.
   function consegnaMessaggio(sid, msg, ws) {
-    if (manager.isSessionBusy(sid) && typeof manager.interjectionMustWait === 'function'
-        && manager.interjectionMustWait(sid)) {
+    // [13/12/2026 #sd12] msg.aspetta (un wrap verso il Director): non interrompe mai il turno in
+    // corso né ci si piega dentro; aspetta in coda e parte a fine turno (finishMessage → deliverWaiting).
+    const siSpegne = typeof manager.siSpegne === 'function' && manager.siSpegne(); // #ggs8
+    if (siSpegne || (manager.isSessionBusy(sid) && (msg.aspetta || (typeof manager.interjectionMustWait === 'function'
+        && manager.interjectionMustWait(sid))))) {
       // [29/10/2026] Il modello parla e ci sono aiutanti vivi: niente interruzione.
-      // [11/11/2026 ] Prima si aspettava la fine del turno (fino a 98 min, perso al riavvio): ora il
+      // [11/11/2026 #y7yy] Prima si aspettava la fine del turno (fino a 98 min, perso al riavvio): ora il
       // messaggio entra nel turno in corso alla prossima pausa (foldUserMessage); la coda resta solo di riserva.
-      const piegato = typeof manager.foldUserMessage === 'function'
+      const piegato = !siSpegne && !msg.aspetta && typeof manager.foldUserMessage === 'function'
         && manager.foldUserMessage(sid, { content: msg.content, attachments: msg.attachments || [], nonce: msg.nonce || null });
       if (!piegato) manager.queueWaitingMessage(sid, { content: msg.content, attachments: msg.attachments || [], nonce: msg.nonce || null });
-      // [12/11/2026 ] L'ack porta il nonce: il telefono toglie dall'outbox QUEL messaggio.
+      // [24/12/2026 #auk5] La sessione è «occupata» ma il modello è fermo ad aspettare il suo sottofondo:
+      // il segnale «ha smesso di parlare» è già passato e nessuno avrebbe più consegnato (messaggi fra
+      // sessioni trattenuti fino a 28 minuti). Parte adesso; se invece parla ancora, deliverWaiting non
+      // fa niente e vale il prossimo segnale, come prima.
+      if (!piegato && !siSpegne && typeof manager.deliverWaiting === 'function') setImmediate(() => manager.deliverWaiting(sid));
+      // [12/11/2026 #2nsy] L'ack porta il nonce: il telefono toglie dall'outbox QUEL messaggio.
       if (ws) ws.send(JSON.stringify(piegato ? { type: 'ack', nonce: msg.nonce || null } : { type: 'ack', deferred: true, nonce: msg.nonce || null }));
       sendToSession(sid, {
         type: 'user_message', content: msg.content, attachments: msg.attachments || [],
@@ -73,7 +100,7 @@ module.exports = function setupWsHandler(wss, deps) {
 
     if (manager.isSessionBusy(sid)) {
       console.log('[WS] session busy, auto-stopping before injection for', sid.slice(0, 8));
-      try { manager.stopMessage(sid); } catch {}
+      try { fermaEChiudi(sid, {}, null); } catch {}
     }
 
     let result;
@@ -86,7 +113,7 @@ module.exports = function setupWsHandler(wss, deps) {
       // reseed in index.js rebuilds globalProcessedNonces from those stamps.
       result = manager.sendMessage(sid, msg.content, msg.attachments || [], { nonce: msg.nonce || null });
     } catch (err) {
-      // [12/11 ] la consegna non è partita: il nonce esce dai «visti», così il rinvio del telefono non è scartato come doppione
+      // [12/11 #2nsy] la consegna non è partita: il nonce esce dai «visti», così il rinvio del telefono non è scartato come doppione
       if (msg.nonce) globalProcessedNonces.delete(`${sid}:${msg.nonce}`);
       if (ws) ws.send(JSON.stringify({ type: 'error', message: err.message, nonce: msg.nonce || null }));
       else console.error('[WS] consegna dal server fallita per', sid.slice(0, 8), '—', err.message);
@@ -189,6 +216,12 @@ module.exports = function setupWsHandler(wss, deps) {
       try { restartReadiness.dropConnection(ws); } catch {}
     });
 
+    // Da quanto lavora il turno in corso (ms, non un'ora: gli orologi dei due apparecchi differiscono). #k44g
+    function turnoMs(sessionId) {
+      const st = manager.isSessionBusy(sessionId) && manager.getStreamState(sessionId);
+      return st && st.inizio ? Date.now() - st.inizio : null;
+    }
+
     function buildResumePayload(sessionId) {
       const streamState = manager.getStreamState(sessionId);
       const session = manager.get(sessionId);
@@ -211,6 +244,7 @@ module.exports = function setupWsHandler(wss, deps) {
         streaming: !!busy,
         streamedText: streamState ? streamState.text : '',
         tools: streamState ? streamState.tools : [],
+        turnoMs: turnoMs(sessionId),
         discarded: (streamState && streamState.discarded) || [],
         history: session ? session.history : [],
         seq,
@@ -220,7 +254,7 @@ module.exports = function setupWsHandler(wss, deps) {
 
     // Frame di flusso: ricostruiscono una risposta che, a turno chiuso, è già nella storia.
     const STREAM_FRAME_TYPES = new Set(['delta', 'thinking', 'thinking_start', 'tool_start',
-      'tool_progress', 'tool_use', 'tool_done', 'status', 'done', 'model_info', 'stopped', 'redo']);
+      'tool_progress', 'tool_use', 'tool_done', 'status', 'done', 'model_info', 'stopped', 'redo', 'fold_split']);
 
     function handleJoin(ws, msg) {
       // [12/10/2026] Un join senza sessionId stringa faceva crashare il processo
@@ -255,7 +289,7 @@ module.exports = function setupWsHandler(wss, deps) {
         // The client's stale-code reload trigger. DEPLOY_HASH, not CODE_HASH:
         // CODE_HASH tracks the bytes on disk live (asset cache-busting), so
         // sending it here made every file a working session saved reload every
-        // open window and the phone. See server/index.js refreshCodeHash SCOPE.
+        // open window and the phone. See server/rotte-pagina.js refreshCodeHash SCOPE.
         deployHash: serverState.DEPLOY_HASH,
         contextTokens: sessionData ? sessionData.contextTokens : 0,
       }));
@@ -294,6 +328,9 @@ module.exports = function setupWsHandler(wss, deps) {
           console.log(`[WS] coda di ${currentSessionId.slice(0, 8)}: ${before - queued.length} pezzi di flusso già nella storia, scartati`);
         }
       }
+      // [24/12/2026 #ggs8] Turno in corso: i pezzi numerati li ridà il registro (get_stream_state). Mandati
+      // anche da qui portavano avanti il numero dello schermo, e il testo di PRIMA della ricarica spariva.
+      if (busy && queued) queued = queued.filter((m) => !(m && m._seq !== undefined));
       if (queued && queued.length > 0) {
         console.log(`[WS] Flushing ${queued.length} queued messages for ${currentSessionId.slice(0, 8)}`);
         try {
@@ -345,13 +382,15 @@ module.exports = function setupWsHandler(wss, deps) {
         const stopBackground = !!(msg && msg.source === 'button');
         // [29/10/2026] Scrivere mentre il modello parla con aiutanti vivi: niente
         // stop (l'interrupt del CLI li ucciderebbe), il messaggio aspetta.
-        if (!stopBackground && typeof manager.interjectionMustWait === 'function'
-            && manager.interjectionMustWait(currentSessionId)) {
-          console.log('[WS] stop for session:', currentSessionId.slice(0, 8), '— aiutanti vivi: niente interruzione, il messaggio aspetta');
+        // [24/12/2026 #qta7] Idem se il messaggio che segue sarà rifiutato: il turno in corso finisce.
+        if (!stopBackground && (!ruolo.comanda() || (typeof manager.interjectionMustWait === 'function'
+            && manager.interjectionMustWait(currentSessionId)))) {
+          console.log('[WS] stop for session:', currentSessionId.slice(0, 8), '— aiutanti vivi o riserva non al comando: niente interruzione');
           try { ws.send(JSON.stringify({ type: 'stopped', sessionId: currentSessionId, stopped: false, deferred: true })); } catch {}
           return;
         }
-        stopped = manager.stopMessage(currentSessionId, { stopBackground }) !== false;
+        // #mw01: chi manda lo stop chiude la sua bolla da sé ([Stopped]); gli altri schermi no.
+        stopped = fermaEChiudi(currentSessionId, { stopBackground }, ws) !== false;
       } catch (err) {
         reason = err.message;
         console.error('[WS] stop failed for', currentSessionId.slice(0, 8), '—', err.message);
@@ -365,10 +404,18 @@ module.exports = function setupWsHandler(wss, deps) {
 
       const nonceKey = msg.nonce ? `${currentSessionId}:${msg.nonce}` : null;
       if (nonceKey && globalProcessedNonces.has(nonceKey)) {
-        // [12/11/2026 ] Il doppione dice QUALE messaggio (nonce) e se c'è un
+        // [12/11/2026 #2nsy] Il doppione dice QUALE messaggio (nonce) e se c'è un
         // turno in corso: a sessione ferma il telefono non resta appeso in «busy».
         console.log('[WS] duplicate nonce', msg.nonce.slice(0, 8), '— skipping');
         ws.send(JSON.stringify({ type: 'ack', nonce: msg.nonce, duplicate: true, busy: !!manager.isSessionBusy(currentSessionId) }));
+        return;
+      }
+
+      // [24/12/2026 #qta7] Riserva col principale acceso: niente messaggi nuovi. Come il limite qui sotto:
+      // porta il nonce, e il nonce NON entra fra i «visti».
+      if (!ruolo.comanda()) {
+        console.warn('[WS] riserva non al comando: messaggio rifiutato, sessione', currentSessionId.slice(0, 8));
+        ws.send(JSON.stringify({ type: 'error', message: ruolo.SOLO_LA, nonce: msg.nonce || null }));
         return;
       }
 
@@ -377,7 +424,7 @@ module.exports = function setupWsHandler(wss, deps) {
       const now = Date.now();
       messageTimestamps = messageTimestamps.filter(t => now - t < rateLimitWindow);
       if (messageTimestamps.length >= rateLimitMax) {
-        // [12/11/2026 ] Il rifiuto si scrive nel log e porta il nonce; il nonce
+        // [12/11/2026 #2nsy] Il rifiuto si scrive nel log e porta il nonce; il nonce
         // NON entra fra i «visti», così il rinvio dello stesso messaggio passa.
         console.warn('[WS] rate limit: messaggio rifiutato, sessione', currentSessionId.slice(0, 8),
           'nonce', msg.nonce ? String(msg.nonce).slice(0, 8) : '-');
@@ -423,7 +470,7 @@ module.exports = function setupWsHandler(wss, deps) {
         if (hidden === ws.isHidden) return;
         ws.isHidden = hidden;
         ws.hiddenSince = hidden ? Date.now() : 0;
-        // [10/11/2026 ] Da qui parte l'orologio di sicurezza dei pezzi
+        // [10/11/2026 #txf3] Da qui parte l'orologio di sicurezza dei pezzi
         // trattenuti (server/schermo-spento.js, LIBERA_DOPO_MS).
         if (!hidden) schermoSpento.tornatoVisibile(ws);
         ws.hiddenProbePending = false;
@@ -441,7 +488,7 @@ module.exports = function setupWsHandler(wss, deps) {
           try { ws.send(JSON.stringify({ type: 'error', message: 'not joined to session' })); } catch {}
           return;
         }
-        // [10/11/2026 ] Il telefono chiede cosa ha perso: da qui in poi i
+        // [10/11/2026 #txf3] Il telefono chiede cosa ha perso: da qui in poi i
         // pezzi gli arrivano dal vivo. Prima del replay, nello stesso giro: un
         // pezzo nuovo non può infilarsi in mezzo (server/schermo-spento.js, 3).
         schermoSpento.libera(ws, sid);
@@ -457,7 +504,7 @@ module.exports = function setupWsHandler(wss, deps) {
             // from a dead counter — replaySince then treats it as 0 (bug 1).
             const r = require('./stream-log').replaySince(sid, msg.lastSeq || 0, (msg.epoch != null ? msg.epoch : null));
             if (r && r.ok) {
-              ws.send(JSON.stringify({ type: 'replay', sessionId: sid, events: r.events, seq: r.seq, epoch: (r.epoch != null ? r.epoch : null) }));
+              ws.send(JSON.stringify({ type: 'replay', sessionId: sid, events: r.events, seq: r.seq, epoch: (r.epoch != null ? r.epoch : null), turnoMs: turnoMs(sid) }));
               return;
             }
           } catch (err) {
@@ -479,8 +526,11 @@ module.exports = function setupWsHandler(wss, deps) {
         if (!sid || typeof sid !== 'string') return;
         // [11/10/2026] Il server se lo ricorda (readAt): chi era spento lo legge
         // da /api/sessions al ritorno. Mai un errore che fermi la ripetizione.
-        try { manager.markRead(sid); } catch {}
-        const payload = JSON.stringify({ type: 'session_read', sessionId: sid });
+        const readAt = Date.now();
+        try { manager.markRead(sid, readAt); } catch {}
+        // [01/12/2026 #cw7a] + readAt: la card di una sessione in attesa degli
+        // aiutanti smette di dire «your choice» quando il proprietario l'ha letta (orologio del server).
+        const payload = JSON.stringify({ type: 'session_read', sessionId: sid, readAt });
         wss.clients.forEach((client) => {
           if (client.readyState === 1) {
             try { client.send(payload); } catch {}
@@ -495,7 +545,12 @@ module.exports = function setupWsHandler(wss, deps) {
       // Deploy/restart funnels wait for this to clear so a bounce never kills a
       // recording mid-take. See server/restart-readiness.js.
       dictation_state: (ws, msg) => {
-        try { restartReadiness.noteRecording(ws, !!(msg && msg.active)); } catch {}
+        try {
+          const acceso = !!(msg && msg.active);
+          if (restartReadiness.noteRecording(ws, acceso)) {
+            console.log('[dictation] microfono ' + (acceso ? 'ACCESO' : 'spento') + ' (presa ' + (acceso ? 'iniziata' : 'finita') + ' sul dispositivo)');
+          }
+        } catch {}
       },
     };
 
@@ -513,9 +568,9 @@ module.exports = function setupWsHandler(wss, deps) {
     });
   });
 
-  // : consegna dal server, una volta sola per nonce (lo stesso registro
+  // #q8fs: consegna dal server, una volta sola per nonce (lo stesso registro
   // dei messaggi dal telefono, ricostruito dalla storia a ogni avvio).
-  function consegnaDalServer(sid, content, nonce) {
+  function consegnaDalServer(sid, content, nonce, attachments, { aspetta = false } = {}) {
     if (!sid || !manager.sessions.has(sid)) return 'sessione-sparita';
     if (nonce) {
       const key = `${sid}:${nonce}`;
@@ -525,7 +580,7 @@ module.exports = function setupWsHandler(wss, deps) {
         globalProcessedNonces.delete(globalProcessedNonces.values().next().value);
       }
     }
-    return consegnaMessaggio(sid, { content, attachments: [], nonce: nonce || null }, null);
+    return consegnaMessaggio(sid, { content, attachments: Array.isArray(attachments) ? attachments : [], nonce: nonce || null, aspetta }, null);
   }
 
   return { consegnaDalServer };

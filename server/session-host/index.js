@@ -29,6 +29,7 @@
  *   { type: 'stdout', sessionId, data }
  *   { type: 'stderr', sessionId, data }
  *   { type: 'exit',   sessionId, code, signal }
+ * Con USE_CLI_CUSTODE=1 anche i messaggi `cli-*`: vedi custode-cli.js.
  *
  * Sessions survive client disconnect. A new client can 'resume' to reattach.
  * Per-session ring buffer is capped at RING_BUFFER_MAX bytes (~2MB) and also
@@ -111,6 +112,11 @@ const sessions = new Map();
  * ClientConn: { socket, buf: string, subs: Set<sessionId>, alive: boolean }
  */
 const clients = new Set();
+
+// #ggs8: i CLI delle sessioni SDK, in un registro a parte dalle `sessions` qui sopra.
+const custode = process.env.USE_CLI_CUSTODE === '1'
+  ? require('./custode-cli').creaCustode({ manda: safeSend, log })
+  : null;
 
 // ----- helpers -------------------------------------------------------------
 
@@ -400,6 +406,7 @@ function onConnection(socket, transport) {
       const s = sessions.get(sid);
       if (s) s.subscribers.delete(conn);
     }
+    if (custode) custode.clienteVia(conn);
     log('info', 'client disconnected', { transport });
   };
   socket.on('close', cleanup);
@@ -462,6 +469,7 @@ function handleMessage(conn, msg) {
         break;
       }
       default:
+        if (custode && custode.gestisci(conn, msg)) break;
         throw new Error('unknown type: ' + type);
     }
   } catch (err) {
@@ -576,6 +584,7 @@ async function main() {
         try { s.proc.kill('SIGTERM'); } catch {}
       }
     }
+    if (custode) custode.chiudi();
     // Phase 6: drain pending disk writes so the next boot sees every byte.
     // Best-effort — don't block exit past 500ms even if flush is slow.
     persist.drainAndStop().catch(() => {});

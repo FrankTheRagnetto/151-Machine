@@ -9,7 +9,7 @@
 // "model" field of ~/.claude/settings.json).
 //
 // Exports:
-//   resolveModelChain(pinnedModel?) — the ordered list of models to try for ONE
+//   resolveModelChain(pinnedModel?, { esatto }?) — the ordered list of models to try for ONE
 //     spawn.
 //     Primary = pinnedModel (the SESSION'S own pin, 2026-08-16 — fixed at
 //               creation or via the topbar chip picker; when present it beats
@@ -26,8 +26,11 @@
 //               `pm2 restart --update-env` used to leak that ambient value into
 //               the server, silently overriding /model. Settings-first kills it.
 //             → 'claude-opus-4-8' (the legacy static pin).
-//     The chain appends the static fallbacks ['claude-opus-5',
+//     The chain appends the family's previous model (FAMILY_PREVIOUS, #97vf)
+//     and the static fallbacks ['claude-opus-5-5', 'claude-opus-5',
 //     'claude-opus-4-8'], deduped preserving order.
+//     { esatto: true } (an exact version picked by hand, session.pinEsatto):
+//     the chain is the pin alone, no other model ever takes its place.
 //   ModelFallbackProc — a ChildProcess-shaped wrapper (same duck-typing
 //     precedent as RemoteProc / PeerProc / SdkTurnProc) that spawns the first
 //     model and, if the attempt dies with a model-unavailable / usage-limit /
@@ -45,10 +48,20 @@ const os = require('os');
 const path = require('path');
 
 const LEGACY_DEFAULT_MODEL = 'claude-opus-4-8';
-const STATIC_FALLBACK_MODELS = ['claude-opus-5', 'claude-opus-4-8'];
+// #97vf 22/12/2026: claude-opus-5-5 (il primario fino al 21/12) entra in cima
+// alla scala, sotto il nuovo claude-opus-5-6.
+const STATIC_FALLBACK_MODELS = ['claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8'];
+
+// #97vf — il gradino di famiglia: quando il primario è della famiglia, il suo
+// predecessore (sondato vivo: risponde) viene SUBITO dopo, prima della scala
+// opus — un Fable 5.2 che non parte ripiega su Fable 5, non su un Opus.
+const FAMILY_PREVIOUS = {
+  fable: 'claude-fable-5[1m]',
+};
 
 // The retry TRIGGER. An attempt is retried with the next model ONLY when ALL of:
-//   1. exit code is a non-zero number (null = killed by signal → never retry);
+//   1. exit code is a non-zero number (null = killed by signal → never retry),
+//      or the attempt was a REFUSAL (isRefusal below), whatever its code;
 //   2. no user kill / no classifier mode-change retry is pending on the attempt;
 //   3. the attempt produced NO assistant output (a '"type":"assistant"' line on
 //      stdout) — the ladder is for STARTUP failures, never for re-running a turn
@@ -56,12 +69,18 @@ const STATIC_FALLBACK_MODELS = ['claude-opus-5', 'claude-opus-4-8'];
 //   4. the combined error text (stderr, 4KB stdout tail — where `claude -p
 //      --output-format stream-json` puts its error `result` line —, 'error'
 //      event messages, and the SDK warm-session's stored _error) matches:
-const FALLBACK_ERROR_RE = new RegExp([
+// Two subsets, one source: «this model can't run» and «a limit was hit». Only
+// the first one gets the plain sentence of avvisoModelloEsatto.
+const MODEL_MISSING_RE = new RegExp([
   'not_found_error',                                      // Anthropic API 404 on a bad model id
   'model_not_found',
   'no such model',
+  'does not support this model',                          // #97vf: motore troppo vecchio («Claude Code 2.1.283 does not support this model»)
   '(?:unknown|invalid|unsupported)[ _-]model',
   'model[^\\n]{0,60}(?:not (?:found|available|supported)|unavailable)',
+  'issue with the selected model',                        // CLI 2.1.356: «There's an issue with the selected model (…). It may not exist or you may not have access to it.»
+].join('|'), 'i');
+const LIMIT_ERROR_RE = new RegExp([
   'usage limit reached',                                  // CLI "Claude AI usage limit reached|<ts>"
   'rate[ _-]?limit(?:_error|ed)?',                        // rate_limit_error / rate-limited
   'quota[^\\n]{0,30}(?:exceeded|exhausted|reached)',
@@ -70,6 +89,21 @@ const FALLBACK_ERROR_RE = new RegExp([
   'credit balance is too low',                            // Anthropic billing exhaustion
   'overloaded_error',                                     // Anthropic 529 — model tier saturated
 ].join('|'), 'i');
+const FALLBACK_ERROR_RE = new RegExp(MODEL_MISSING_RE.source + '|' + LIMIT_ERROR_RE.source, 'i');
+
+// #u6kf (24/12/2026): both engines report a missing model as a FAKE assistant
+// message (model "<synthetic>") plus a `result` with is_error, and the SDK then
+// closes with code 0. Taken for an answer, it kept the ladder from ever climbing.
+// Only «this model can't run»: a limit keeps its own message in the chat.
+function isRefusal(line) {
+  if (!line.includes('<synthetic>')) return false;
+  try {
+    const m = JSON.parse(line);
+    if (m.type !== 'assistant' || m.message.model !== '<synthetic>') return false;
+    const text = m.message.content.map((b) => b.text || '').join('\n');
+    return MODEL_MISSING_RE.test(text) && !LIMIT_ERROR_RE.test(text);
+  } catch { return false; }
+}
 
 // Read the interactive /model pick. Failure of ANY kind (missing file, bad
 // JSON, wrong shape) falls through to null — never throws into the spawn path.
@@ -84,45 +118,48 @@ function readSettingsModel() {
   return null;
 }
 
-// FAMIGLIE (2026-08-16, round #4): the chip menu offers FAMILIES, not
-// versioned ids — Fable / Opus / Sonnet / Haiku. A family pin resolves at
+// FAMIGLIE (2026-08-16, round #4): a bare family name is a pin too. It resolves at
 // EVERY spawn to the newest model of that family available right now, so a
 // future Fable 6 / Opus 9 rides in with zero app changes.
 const MODEL_FAMILIES = ['fable', 'opus', 'sonnet', 'haiku'];
 
-// VIA HAIKU DAL MENU — E VIA SONNET: the
-// families a human can CLICK — chip picker + spawn selector. Both are
-// deliberately absent: no real use case for picking either by hand. Sonnet went
-// after the two-model experiment of 19/8, where the same "read everything" job
-// was run twice: Sonnet sourced its three headline findings from DOCUMENTS
-// instead of the disk and all three failed verification (a password it called
-// "exposed for 83 days" was never in git; 47 unpushed commits were 96; a third
-// item was two hours stale). Not a bad model — the wrong model for a fleet whose
-// whole job is judging messy real systems, where one confident wrong sentence
-// costs an afternoon.
-// They stay INTACT everywhere else — MODEL_FAMILIES still contains both, so
-// familyOf / displayModelFor / resolveFamilyModel keep resolving a 'haiku' or
-// 'sonnet' pin (a session already pinned to one, or the internal automatic
-// fallback ladder) exactly as before. Only the clickable options get fewer.
+// The bare families the Director's «Modello: Fable|Opus» line accepts
+// (apri-sessione.js). The menus never show a family: only listExactModels().
 const SELECTABLE_FAMILIES = ['fable', 'opus'];
 
-// Best-known NEWEST precise id per family — used ONLY to give the chip/card an
-// immediate precise label the instant a family is picked (round #5, 1a: click
-// Opus → read "Opus 5" AT ONCE), before the turn's `system:init` line stamps the
-// real running id. The SPAWN itself still hands the CLI the bare family alias
-// (resolveFamilyModel), so if a newer release the CLI already knows about ships,
-// it rides in and noteRunningModel corrects this label from the real process.
-// Keep in step with the CLI's newest per family (probed 2026-08-16:
-// fable→claude-fable-5, opus→claude-opus-5, sonnet→claude-sonnet-4-6,
-// haiku→claude-haiku-4-5-20251001). 2026-09-27: opus → claude-opus-5-5, il
-// modello che il proprietario ha scelto col /model il 26/09 e che il vivo già usa (deploy
-// log 26/09: «model sync: claude-opus-5-5»). claude-opus-5 resta nella scala.
-const FAMILY_NEWEST = {
-  fable: 'claude-fable-5[1m]',
-  opus: 'claude-opus-5-5',
-  sonnet: 'claude-sonnet-4-6',
-  haiku: 'claude-haiku-4-5-20251001',
-};
+// THE CATALOG of exact versions (24/12/2026 #vv34): the rows of the model menu
+// (chat chip and New Session box) and the «Modello:» line of a prompt. To add a
+// model: one line here, in menu order, newest first inside its family. `finoAl` =
+// the «not sooner than» retirement date on Anthropic's deprecations page; from
+// that day the model is no longer offered.
+const EXACT_MODELS = [
+  { id: 'claude-fable-5-2', finoAl: '2027-11-09' },
+  { id: 'claude-fable-5-1', finoAl: '2027-09-01' },
+  { id: 'claude-fable-5', finoAl: '2027-06-09' },
+  { id: 'claude-opus-5-6', finoAl: '2027-12-21' },
+  { id: 'claude-opus-5-5', finoAl: '2027-09-22' },
+  { id: 'claude-opus-5', finoAl: '2027-07-24' },
+  { id: 'claude-opus-4-8', finoAl: '2027-05-28' },
+  { id: 'claude-opus-4-7', finoAl: '2027-04-16' },
+  { id: 'claude-opus-4-6', finoAl: '2027-02-05' },
+  { id: 'claude-sonnet-5-6', finoAl: '2027-12-21' },
+  { id: 'claude-haiku-5-5', finoAl: '2027-10-07' },
+];
+
+// The NEWEST precise id per family = its first row in the catalog above (24/12/2026
+// #7h6f: one source, so the menu and the spawn of a bare family can't drift apart).
+// Probe a new id on BOTH engines (CLI and SDK) before adding its row: an old SDK
+// can refuse a new model (#97vf). Probed 24/12/2026 on CLI 2.1.356 and SDK 0.3.354:
+// claude-sonnet-5-6 and claude-haiku-5-5 answer with their own name, 1M window.
+// fable keeps the [1m] tier: an older CLI without it would give the short window.
+const FAMILY_TIER = { fable: '[1m]' };
+const FAMILY_NEWEST = Object.fromEntries(MODEL_FAMILIES.map((f) =>
+  [f, EXACT_MODELS.find((m) => familyOf(m.id) === f).id + (FAMILY_TIER[f] || '')]));
+
+// Families offered only with their newest version (the owner 24/12/2026: «Haiku and
+// Sonnet, I never used them, so for those I would only keep the best version»):
+// a newer line on top of the catalog replaces the old row by itself.
+const ONLY_NEWEST = ['sonnet', 'haiku'];
 
 // 'claude-fable-5[1m]' → 'fable'; 'sonnet' → 'sonnet'; junk → null.
 function familyOf(id) {
@@ -166,14 +203,13 @@ function resolveFamilyModel(family) {
   //   • the SDK and CLI resolve a bare alias DIFFERENTLY (probed 2026-08-16 on
   //     REAL processes: CLI --model opus → claude-opus-5, but the SDK warm
   //     engine → claude-opus-4-7). Production runs the SDK engine, so the bare
-  //     alias would silently give il proprietario an OLDER opus — only a precise id
+  //     alias would silently give the owner an OLDER opus — only a precise id
   //     guarantees the SAME model on both engines and every device;
   //   • env CLAUDE_MODEL is deliberately NOT consulted — the Claude Code harness
   //     leaks CLAUDE_MODEL=claude-opus-4-8 (opus family), which used to pin the
   //     'opus' family to the OLD opus (the "Opus 4-8 flashes" bug). The 4-8
   //     stays ONLY in the fallback ladder.
-  // FAMILY_NEWEST is the single line to bump the day a new release ships — that
-  // is also how the owner immediately SEES the new version on the chip.
+  // A new release = one new row in EXACT_MODELS; FAMILY_NEWEST follows by itself.
   if (FAMILY_NEWEST[family]) return FAMILY_NEWEST[family];
   return family;
 }
@@ -183,8 +219,10 @@ function resolveFamilyModel(family) {
 // it wins over settings/env, so a pinned session ignores later /model changes.
 // A bare FAMILY pin ('fable', 'sonnet', …) expands here, per spawn, to that
 // family's newest model — see resolveFamilyModel.
-function resolveModelChain(pinnedModel) {
+// `esatto`: the owner picked this very version → [pin] and nothing else.
+function resolveModelChain(pinnedModel, { esatto = false } = {}) {
   let pin = (typeof pinnedModel === 'string' && pinnedModel.trim()) || null;
+  if (pin && esatto) return [pin];
   if (pin && MODEL_FAMILIES.includes(pin.toLowerCase())) {
     pin = resolveFamilyModel(pin.toLowerCase());
   }
@@ -193,19 +231,32 @@ function resolveModelChain(pinnedModel) {
     || process.env.CLAUDE_MODEL
     || LEGACY_DEFAULT_MODEL;
   const chain = [];
-  for (const m of [primary, ...STATIC_FALLBACK_MODELS]) {
+  const prev = FAMILY_PREVIOUS[familyOf(primary)];
+  for (const m of [primary, ...(prev ? [prev] : []), ...STATIC_FALLBACK_MODELS]) {
     if (!chain.includes(m)) chain.push(m);
   }
   return chain;
 }
 
-// CHIP MODELLO (2026-08-16; famiglie round #4): what the topbar chip picker
-// AND the Super-Agent spawn selector offer — FAMILIES, no version numbers.
-// Labels are derived client-side (prettifyModelId: 'fable' → 'Fable').
-// 2026-08-16 (round #6): Haiku dropped from the clickable set — see
-// SELECTABLE_FAMILIES. The fallback ladder is untouched.
-function listSelectableModels() {
-  return SELECTABLE_FAMILIES.slice();
+// The exact versions on offer today: a model leaves on its `finoAl` day; of an
+// ONLY_NEWEST family just the first one left. Labels: client, prettifyModelId.
+function listExactModels(now = new Date(), catalog = EXACT_MODELS) {
+  const oggi = now.toISOString().slice(0, 10);
+  const ids = catalog.filter((m) => m.finoAl > oggi).map((m) => m.id);
+  return ids.filter((id) => !ONLY_NEWEST.includes(familyOf(id))
+    || id === ids.find((x) => familyOf(x) === familyOf(id)));
+}
+
+// A turn of an exact-pinned session failed: the plain sentence for the chat if
+// the model itself can't run, null for anything else (limits keep their message).
+function avvisoModelloEsatto(session, errText) {
+  if (!session || !session.pinEsatto || !session.pinnedModel) return null;
+  if (!MODEL_MISSING_RE.test(errText || '') || LIMIT_ERROR_RE.test(errText)) return null;
+  // 'claude-opus-4-7' → 'Opus 4.7' (same name as the chip, prettifyModelId)
+  const [fam, ...ver] = session.pinnedModel.replace(/^claude-/i, '').replace(/\[1m\]$/i, '').split('-');
+  const nome = (fam.charAt(0).toUpperCase() + fam.slice(1) + ' ' + ver.join('.')).trim();
+  return nome + " can't run right now: it is not available on this plan or has been retired. "
+    + 'This session stays on it — pick another model from the model menu to continue.';
 }
 
 class ModelFallbackProc extends EventEmitter {
@@ -282,11 +333,30 @@ class ModelFallbackProc extends EventEmitter {
     let lastErr = null;
     let settled = false;
 
+    // Until the first real answer the stream is read line by line: from a refusal
+    // on, lines wait in `held` — dropped if the ladder climbs, shown if it can't.
+    let refused = false;
+    let rest = Buffer.alloc(0);
+    let held = [];
+    const push = (b) => { if (b.length) { try { this.stdout.push(b); } catch {} } };
+    const release = () => { for (const b of held) push(b); held = []; };
+    const readLine = (b) => {
+      const line = b.toString('utf8');
+      if (isRefusal(line)) refused = true;
+      else if (line.includes('"type":"assistant"')) { sawAssistant = true; refused = false; release(); }
+      if (refused) held.push(b); else push(b);
+    };
     att.stdout.on('data', (d) => {
-      const s = d.toString('utf8');
-      if (!sawAssistant && s.includes('"type":"assistant"')) sawAssistant = true;
-      stdoutTail = (stdoutTail + s).slice(-4096);
-      try { this.stdout.push(d); } catch {}
+      stdoutTail = (stdoutTail + d.toString('utf8')).slice(-4096);
+      if (sawAssistant) { push(d); return; }
+      rest = Buffer.concat([rest, d]);
+      let nl;
+      while (!sawAssistant && (nl = rest.indexOf(10)) !== -1) {
+        const b = rest.subarray(0, nl + 1);
+        rest = rest.subarray(nl + 1);
+        readLine(b);
+      }
+      if (sawAssistant) { push(rest); rest = Buffer.alloc(0); }
     });
     att.stderr.on('data', (d) => {
       errText = (errText + d.toString('utf8')).slice(-8192);
@@ -296,6 +366,7 @@ class ModelFallbackProc extends EventEmitter {
     const finish = (code, signal) => {
       if (settled) return;
       settled = true;
+      if (rest.length) { readLine(rest); rest = Buffer.alloc(0); }
       // SDK path: the warm session's fatal error lives on sdkSession._error
       // (console-only otherwise) — fold it into the detection text.
       let sdkErr = '';
@@ -307,6 +378,8 @@ class ModelFallbackProc extends EventEmitter {
         signal,
         att,
         sawAssistant,
+        refused,
+        release,
         errText: [errText, stdoutTail, sdkErr].filter(Boolean).join('\n'),
         lastErr,
       });
@@ -321,15 +394,14 @@ class ModelFallbackProc extends EventEmitter {
     att.on('close', (code, signal) => finish(code, signal));
   }
 
-  _settleAttempt({ code, signal, att, sawAssistant, errText, lastErr }) {
+  _settleAttempt({ code, signal, att, sawAssistant, refused, release, errText, lastErr }) {
     if (this._closed) return;
     const killed = this._killRequested || this._userKilled || (att && att._userKilled);
-    const modeRetry = !!(att && att._modeChangeRetry);
     const hasNext = this._idx + 1 < this._models.length;
-    const modelError = typeof code === 'number' && code !== 0
-      && FALLBACK_ERROR_RE.test(errText || '');
+    const modelError = refused || (typeof code === 'number' && code !== 0
+      && FALLBACK_ERROR_RE.test(errText || ''));
 
-    if (!killed && !modeRetry && !sawAssistant && modelError && hasNext) {
+    if (!killed && !sawAssistant && modelError && hasNext) {
       const failed = this._models[this._idx];
       this._idx += 1;
       const next = this._models[this._idx];
@@ -351,8 +423,9 @@ class ModelFallbackProc extends EventEmitter {
     // Final — propagate exactly what the inner attempt produced. Mirror the
     // flags stream-handler reads off the proc BEFORE emitting 'close'.
     this._closed = true;
+    if (release) release();
     if (att && att._userKilled) this._userKilled = true;
-    if (modeRetry) this._modeChangeRetry = true;
+    if (att && att._chiusoARiposo) this._chiusoARiposo = true; // #f7sw: la riga del registro la legge da qui
     if (lastErr) this.emit('error', lastErr);
     try { this.stdout.push(null); } catch {}
     try { this.stderr.push(null); } catch {}
@@ -374,12 +447,15 @@ class ModelFallbackProc extends EventEmitter {
 
 module.exports = {
   resolveModelChain,
-  listSelectableModels,
+  listExactModels,
+  avvisoModelloEsatto,
   familyOf,
   displayModelFor,
   MODEL_FAMILIES,
   SELECTABLE_FAMILIES,
   FAMILY_NEWEST,
+  EXACT_MODELS,
   ModelFallbackProc,
+  MODEL_MISSING_RE,
   FALLBACK_ERROR_RE,
 };

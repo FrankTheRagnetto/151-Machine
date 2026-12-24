@@ -1,10 +1,10 @@
-// Niente animazioni infinite per dire «sta lavorando».
-// il proprietario: la Machine prima in Batteria sul Samsung, 50-117% al giorno.
-// Misurato su un telefono vero col cavo: a app aperta e ferma la WebView disegnava 120
+// Niente animazioni infinite per dire «sta lavorando» (29/10/2026, #2s35).
+// Il proprietario: la Machine prima in Batteria sul Samsung, 50-117% al giorno.
+// Misurato sul S24 col cavo: a app aperta e ferma la WebView disegnava 120
 // fotogrammi/s (~147% di un core) per le pulsazioni «live» e le rotelle;
 // con le stesse cose ferme 1 fotogramma/s (~12%). Scelta del proprietario: colore fisso.
 //
-//   A. Ogni `animation: … infinite` nel CSS dell'app (public/css/main.css e
+//   A. Ogni `animation: … infinite` nel CSS dell'app (i public/css/* della pagina e
 //      il CSS dentro i client.js dei plugin) è in ELENCO qui sotto, con il
 //      motivo: sono stati brevi (registrazione, caricamento, riavvio, login).
 //      Un'animazione infinita nuova fa fallire la prova finché qualcuno non
@@ -13,15 +13,15 @@
 //      puntini, rotella attività) non hanno animazioni infinite.
 //   C, D. (tolte il 12/11/2026) Provavano che la rotella dello sblocco con
 //      l'impronta si fermasse da nascosta e in attesa: lo sblocco con
-//      l'impronta non esiste più, e con lui la
+//      l'impronta non esiste più (il proprietario, «once and for all»), e con lui la
 //      rotella. Che non torni lo prova tests/senza-impronta.test.js.
-//   E. Pagina di accesso e schermata di riavvio: il
-//      «151» respira due volte e si ferma;
+//   E. (10/11/2026, #txf3) Schermata di riavvio:
 //      la sfera del riavvio anima solo transform (niente ridisegno).
 'use strict';
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { cssPagina, fileCss } = require('./fixtures/sorgenti');
 
 const ROOT = path.join(__dirname, '..');
 let n = 0, rossi = 0;
@@ -48,7 +48,7 @@ const AMMESSE = {
 };
 
 function fontiCss() {
-  const out = [['public/css/main.css', fs.readFileSync(path.join(ROOT, 'public/css/main.css'), 'utf8')]];
+  const out = fileCss().map((f) => ['public/' + f, fs.readFileSync(path.join(ROOT, 'public', f), 'utf8')]);
   for (const d of fs.readdirSync(path.join(ROOT, 'plugins'))) {
     const f = path.join(ROOT, 'plugins', d, 'client.js');
     if (fs.existsSync(f)) out.push(['plugins/' + d + '/client.js', fs.readFileSync(f, 'utf8')]);
@@ -82,7 +82,7 @@ t('A. ogni animazione infinita è dichiarata (stati brevi)', () => {
 });
 
 t('B. «sta lavorando» è fermo: card, etichette, pallini, cursore, puntini, rotella', () => {
-  const css = senzaCommenti(fs.readFileSync(path.join(ROOT, 'public/css/main.css'), 'utf8'));
+  const css = senzaCommenti(cssPagina());
   const selettori = ['.session-item.in-progress', '.session-item.is-live', '.session-status-label.is-busy',
     '.session-status-label.is-waiting', '.session-dot.idle', '.session-dot.busy', '.session-dot.wrapping',
     '.streaming-text::after', '.thinking-dots span', '.activity-spinner'];
@@ -94,12 +94,22 @@ t('B. «sta lavorando» è fermo: card, etichette, pallini, cursore, puntini, ro
 });
 
 t('E. accesso e riavvio: niente che ridisegna per sempre', () => {
-  const css = senzaCommenti(fs.readFileSync(path.join(ROOT, 'public/css/main.css'), 'utf8'));
+  const css = senzaCommenti(cssPagina());
   const regola = (sel) => { const m = css.match(new RegExp(sel.replace(/[.#]/g, '\\$&') + '\\s*\\{([^}]*)\\}')); return m ? m[1] : ''; };
-  assert.ok(/animation\s*:\s*emblemPulse\s+4s\s+ease-in-out\s+2\s*;/.test(regola('.login-emblem')), 'il «151» respira 2 volte');
+  assert.ok(!/login-emblem|emblemPulse/.test(css), 'il «151» sbiadito dell\'accesso è tolto (il proprietario 23/12/2026), non torna');
   const orb = (css.match(/@keyframes orbPulse\s*\{([\s\S]*?\})\s*\}/) || [])[1] || '';
   assert.ok(orb && !/box-shadow|filter/.test(orb), 'orbPulse anima solo transform: ' + orb);
   assert.ok(!/fogDrift|twinkle3/.test(css), 'fogDrift/twinkle3 senza @keyframes: tolti, non tornano');
+});
+
+t('F. «riduci movimento» vale ovunque, plugin e script compresi (il proprietario 23/12/2026, #tx3d)', () => {
+  const css = senzaCommenti(cssPagina());
+  const m = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\*,\s*\*::before,\s*\*::after\s*\{([^}]*)\}/);
+  assert.ok(m, 'manca la regola per tutta la pagina');
+  for (const p of ['animation-duration', 'animation-iteration-count', 'transition-duration']) assert.ok(new RegExp(p + '\\s*:[^;]*!important').test(m[1]), p + ' senza !important');
+  const js = require('./fixtures/sorgenti').jsPagina() + fs.readdirSync(path.join(ROOT, 'plugins')).map((d) => path.join(ROOT, 'plugins', d, 'client.js')).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+  const lisci = js.match(/behavior\s*:[^,}]*smooth[^,}]*/g) || [];
+  assert.ok(lisci.length >= 1 && lisci.every((x) => /menoMovimento\(\)/.test(x)), 'uno scorrimento liscio non chiede menoMovimento(): ' + lisci.join(' | '));
 });
 
 Promise.all(attese).then(() => {

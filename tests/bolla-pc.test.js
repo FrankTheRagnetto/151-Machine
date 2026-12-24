@@ -1,6 +1,6 @@
 'use strict';
-// [08/11/2026] (2) — «riaprendo la chat vedo il mio !ls e poi NIENTE»
-//. La storia sul disco era
+// [08/11/2026] #k4vq (2) — «riaprendo la chat vedo il mio !ls e poi NIENTE»
+// (il proprietario, screenshot 13:24:36, sessione Apps 12fea0c2). La storia sul disco era
 // intera (user «!ls», comando «PC», assistant), ma il telefono si fermava al
 // «!ls». Causa provata in Chromium vero sulla pagina servita:
 //   appendMessage('comando', …) → TypeError «Cannot read properties of null
@@ -64,6 +64,7 @@ function carica() {
     messagesEl, sessions: [], activeSessionId: 's1',
     PezzoBottoni: require('../public/js/pezzo-bottoni.js'),
     computeMsgKey: (m) => m.role + ':' + String(m.content).length,
+    chiaveBolla: (m) => m.role + ':' + String(m.content).length,
     requestAnimationFrame: (f) => f(), addEventListener() {}, matchMedia: () => ({ matches: false }),
     visualViewport: null,
   };
@@ -104,7 +105,7 @@ const W = ctx.window;
 // (B) Riaprendo la chat: la storia VERA della sessione Apps 12fea0c2 (13:24) --
 {
   const storia = [
-    { role: 'user', content: '/apps Salva la riparazione', timestamp: 1794140004010 },
+    { role: 'user', content: '/apps Salva la riparazione #k4vq', timestamp: 1794140004010 },
     { role: 'assistant', content: 'Ho salvato e pubblicato la riparazione.', tools: ['Bash'], timestamp: 1794140301684 },
     { role: 'user', content: '!ls', timestamp: 1794140645268 },
     { role: 'comando', content: '**$ ls** · done · 0.2 s\n\n```text\nACCEPTABLE_USE.md\n```', code: 0, timestamp: 1794140645463 },
@@ -122,7 +123,7 @@ const W = ctx.window;
     '(B) la risposta di Claude dopo il comando c\'è');
 }
 
-// (C) — UNA voce che non si disegna non deve portarsi via le seguenti.
+// (C) #j2nt — UNA voce che non si disegna non deve portarsi via le seguenti.
 // Prova in Chromium vero (pagina servita, chat.js di HEAD 3211a92): il tocco
 // sulla card di una sessione con un messaggio «PC» lanciava dentro
 // switchSession PRIMA del join → activeSessionId cambiato, socket ancora

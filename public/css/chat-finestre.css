@@ -1,0 +1,936 @@
+    /* --- Connection Banner --- */
+    #connection-banner {
+      display: none;
+      background: rgba(var(--orange-rgb), 0.06);
+      color: var(--orange);
+      text-align: center;
+      padding: 6px 12px;
+      padding-top: calc(6px + var(--top-inset));
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      animation: bannerSlide 0.2s ease-out;
+    }
+
+    @keyframes bannerSlide {
+      from { transform: translateY(-100%); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    #connection-banner.show { display: block; }
+
+
+    /* --- Restart Changelog Popup --- */
+    #restart-changelog {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 1002;
+      background: rgba(4, 2, 12, 0.6);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      animation: fadeIn 0.3s ease;
+    }
+    #restart-changelog.show { display: flex; }
+    .changelog-card {
+      background: rgba(14, 8, 32, 0.95);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(var(--accent-rgb), 0.2);
+      border-radius: 20px;
+      padding: 24px;
+      width: 100%;
+      max-width: 320px;
+      /* Mai più alta dello schermo: il tasto OK resta sempre a portata (14/10). */
+      max-height: 80vh;
+      overflow-y: auto;
+      transform: scale(0.95);
+      animation: changelogPop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes changelogPop {
+      from { transform: scale(0.95) translateY(10px); opacity: 0; }
+      to { transform: scale(1) translateY(0); opacity: 1; }
+    }
+    .changelog-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .changelog-orb {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px rgba(var(--green-rgb), 0.5);
+    }
+    .changelog-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .changelog-list {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 16px 0;
+    }
+    .changelog-list li {
+      font-size: 15px;
+      line-height: 1.4;
+      color: var(--text);
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(var(--border-rgb), 0.06);
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .changelog-list li:last-child { border-bottom: none; }
+    .changelog-list li.changelog-more { color: var(--text-dim); font-size: 13px; }
+    .changelog-list li.changelog-more::before { display: none; }
+    .changelog-list li::before {
+      content: '';
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+      margin-top: 9px;
+    }
+    .changelog-dismiss {
+      width: 100%;
+      background: rgba(var(--accent-bright-rgb), 0.1);
+      border: 1px solid rgba(var(--accent-bright-rgb), 0.2);
+      color: var(--accent);
+      font-family: var(--font);
+      font-size: 15px;
+      font-weight: 600;
+      padding: 14px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .changelog-dismiss:active {
+      transform: scale(0.97);
+      background: rgba(var(--accent-bright-rgb), 0.2);
+    }
+
+    /* --- General Toast --- */
+    #general-toast {
+      display: none;
+      position: fixed;
+      top: calc(56px + var(--top-inset));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(14, 8, 32, 0.95);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 10px;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      color: var(--text);
+      z-index: var(--z-toast);
+      animation: avvisoEntra 0.2s ease-out;
+      /* #k44g: a capo dentro lo schermo (prima nowrap: i lunghi uscivano dai due lati) */
+      width: max-content;
+      max-width: calc(100vw - 32px);
+      box-sizing: border-box;
+      text-align: center;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+      pointer-events: none;
+    }
+    /* Sua, non bannerSlide (quella serve alla striscia della connessione): tiene il -50% che centra. */
+    @keyframes avvisoEntra {
+      from { transform: translate(-50%, -100%); opacity: 0; }
+      to { transform: translate(-50%, 0); opacity: 1; }
+    }
+    #general-toast.show { display: block; }
+    #general-toast.success { border: 1px solid rgba(var(--green-rgb), 0.4); color: var(--green); }
+    #general-toast.warning { border: 1px solid rgba(var(--orange-rgb), 0.4); color: var(--orange); }
+    #general-toast.error { border: 1px solid rgba(var(--red-rgb), 0.4); color: var(--red); }
+
+    /* [2026-09-10] Tolto il vestito di #undo-toast (l'"annulla" dopo una
+       cancellazione). Il riquadro c'era in index.html ma nessun JS lo ha mai
+       aperto: niente .show, niente bottone dentro. Tolto anche il div. */
+
+
+    /* --- Restart Overlay — TV-off effect --- */
+    #restart-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 9999;
+      background: var(--bg);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+    }
+    #restart-overlay.show {
+      display: flex;
+    }
+
+    /* TV-off animation: screen collapses to a horizontal line, then a dot, then fades */
+    #restart-overlay.tv-off {
+      animation: tvOff 0.6s cubic-bezier(0.55, 0, 1, 0.45) forwards;
+    }
+    @keyframes tvOff {
+      0% { transform: scale(1, 1); filter: brightness(1); border-radius: 0; }
+      40% { transform: scale(1, 0.005); filter: brightness(2); border-radius: 0; }
+      70% { transform: scale(0.15, 0.005); filter: brightness(3); border-radius: 50%; }
+      90% { transform: scale(0.02, 0.002); filter: brightness(4); border-radius: 50%; }
+      100% { transform: scale(0, 0); filter: brightness(0); border-radius: 50%; }
+    }
+
+    /* After TV-off, show the restart screen */
+    #restart-overlay.restarting {
+      animation: none;
+      transform: none;
+      filter: none;
+      background: var(--bg);
+    }
+
+    /* Boot-up: CRT warm-up — quick bright flash then fade, scale settles */
+    #restart-overlay.tv-on {
+      animation: bootUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      pointer-events: none;
+      will-change: opacity, filter, transform;
+    }
+    @keyframes bootUp {
+      0%   { opacity: 1; filter: brightness(1.6); transform: scale(1.01); }
+      35%  { opacity: 0.85; filter: brightness(1.2); transform: scale(1.003); }
+      100% { opacity: 0; filter: brightness(1); transform: scale(1); }
+    }
+
+    /* Smooth out TV-off so the app doesn't flicker before the overlay takes over */
+    #app { will-change: auto; }
+    #app[style*="tvOff"] { will-change: transform, filter; }
+
+    /* Scanline flicker during restart */
+    .restart-scanlines {
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent,
+        transparent 2px,
+        rgba(var(--accent-bright-rgb), 0.03) 2px,
+        rgba(var(--accent-bright-rgb), 0.03) 4px
+      );
+      pointer-events: none;
+      opacity: 0.5;
+    }
+
+    /* Pulsing orb in center */
+    .restart-orb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 20px rgba(var(--accent-bright-rgb), 0.5), 0 0 50px rgba(var(--accent-bright-rgb), 0.2);
+      animation: orbPulse 1.5s ease-in-out infinite;
+    }
+
+    /* [10/11/2026 BATTERIA #txf3] Solo transform: l'alone (box-shadow fisso
+       sopra) cresce con la sfera, come prima, ma senza ridisegnarla a ogni
+       fotogramma (box-shadow animato = un ridisegno al fotogramma). */
+    @keyframes orbPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.4); }
+    }
+
+    .restart-text {
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      opacity: 0;
+      animation: restartTextIn 0.4s ease 0.3s forwards;
+    }
+
+    @keyframes restartTextIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 0.8; transform: translateY(0); }
+    }
+
+    .restart-sub {
+      font-family: var(--font);
+      font-size: 11px;
+      color: var(--text-dim);
+      opacity: 0;
+      animation: restartTextIn 0.4s ease 0.5s forwards;
+    }
+
+    .restart-retry {
+      display: none;
+      background: rgba(var(--accent-bright-rgb), 0.12);
+      border: 1px solid rgba(var(--accent-bright-rgb), 0.3);
+      color: var(--accent);
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 24px;
+      border-radius: 12px;
+      cursor: pointer;
+      margin-top: 8px;
+      transition: all 0.2s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .restart-retry:active {
+      transform: scale(0.95);
+      background: rgba(var(--accent-bright-rgb), 0.25);
+    }
+    .restart-retry.show { display: block; }
+
+    /* --- Boot Overlay — shown on initial page load --- */
+    #boot-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 10000;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+    }
+    #boot-overlay.boot-ready {
+      animation: bootFadeOut 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      pointer-events: none;
+    }
+    @keyframes bootFadeOut {
+      0% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    #boot-overlay.boot-done { display: none; }
+    .boot-emblem {
+      font-family: var(--font);
+      font-size: 32px;
+      font-weight: 700;
+      background: linear-gradient(135deg, var(--accent), var(--cyan));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      animation: bootEmblemIn 0.6s ease forwards;
+    }
+    @keyframes bootEmblemIn {
+      0% { opacity: 0; transform: scale(0.8); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    .boot-bar-track {
+      width: 120px;
+      height: 3px;
+      background: rgba(var(--accent-bright-rgb), 0.15);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .boot-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--cyan));
+      border-radius: 3px;
+      animation: bootBarFill 1.5s ease-out forwards;
+    }
+    @keyframes bootBarFill {
+      0% { width: 0%; }
+      60% { width: 70%; }
+      100% { width: 100%; }
+    }
+
+    /* --- Empty State / Team Launcher v2 --- */
+    #empty-state {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      min-height: 0;
+      color: var(--text-dim);
+      gap: 16px;
+      padding: 16px;
+      text-align: center;
+      overflow: hidden;
+    }
+
+    #empty-state h2 {
+      font-size: 20px;
+      color: var(--text);
+      margin-top: 4px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+    #empty-state p { font-size: 13px; max-width: 280px; margin-bottom: 0; opacity: 0.5; }
+
+    /* [08/12/2026 #ds08] Tolta la striscia dei recenti (.recent-strip /
+       .recent-pill): stava sul cartello «No active sessions», che ora si vede
+       solo a zero sessioni — la striscia sarebbe sempre vuota. */
+
+    /* [2026-09-10] Tolto il vestito di .launch-actions-row / .launch-action-btn
+       (~65 righe): li disegnava SOLO plugins/launch-actions/client.js, plugin
+       tolto oggi insieme al suo interruttore window.LAUNCHER_ACTIONS. Nessun
+       altro file costruisce quegli elementi — verificato con una ricerca in
+       tutto il repo. (Il vecchio launcher .launcher-* / .lc-* / .overseer-card
+       e' uscito anche lui il 12/10/2026: nessun file lo costruiva piu'.) */
+
+    /* No-scroll safety net: natural empty-state content is ~500px tall. On short
+       viewports (landscape phone, short desktop window) compact the paddings/gaps
+       so every tile stays visible — never scroll, never clip. */
+    @media (max-height: 640px) {
+      #empty-state { gap: 10px; padding: 10px 16px; }
+    }
+
+    /* --- Rename Dialog (backdrop shared with the Trash and Link dialogs, #cc13) --- */
+    #rename-dialog,
+    #trash-dialog,
+    #link-dialog {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(0,0,0,0.6);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      align-items: center;
+      justify-content: center;
+    }
+
+    #rename-dialog.show,
+    #trash-dialog.show,
+    #link-dialog.show { display: flex; }
+
+    #rename-box,
+    #link-box {
+      background: rgba(18, 10, 40, 0.95);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+    }
+    #rename-box { width: 280px; }
+
+    #rename-box h3 { margin-bottom: 14px; font-size: 16px; font-weight: 700; }
+
+    #rename-input {
+      width: 100%;
+      background: rgba(14, 8, 32, 0.5);
+      border: 1px solid rgba(var(--accent-rgb), 0.15);
+      border-radius: 12px;
+      padding: 10px 14px;
+      color: var(--text);
+      font-size: 15px;
+      font-family: inherit;
+      outline: none;
+      margin-bottom: 14px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    #rename-input:focus {
+      border-color: rgba(var(--accent-rgb), 0.4);
+      box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.12);
+    }
+
+    #rename-box .btn-row,
+    #link-box .btn-row { display: flex; gap: 8px; justify-content: flex-end; }
+
+    #rename-box button,
+    #link-box button {
+      padding: 8px 18px;
+      border-radius: 10px;
+      border: none;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    #rename-box button:active,
+    #link-box button:active { transform: scale(0.95); }
+
+    #rename-cancel,
+    #link-cancel { background: var(--surface2); color: var(--text); }
+    #rename-save,
+    #link-open {
+      background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%);
+      color: white;
+      box-shadow: 0 2px 12px var(--accent-glow);
+    }
+
+    /* --- Sidebar trash button --- */
+    .footer-sessions { display: flex; align-items: center; gap: 8px; }
+    .trash-btn {
+      width: 50px;
+      min-width: 50px;
+      align-self: stretch;
+      border-radius: 12px;
+      border: 1px solid rgba(var(--border-rgb), 0.28);
+      background: rgba(var(--border-rgb), 0.14);
+      color: var(--text-dim);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+    }
+    .trash-btn:active { transform: scale(0.9); }
+    .trash-btn:hover { color: var(--text); }
+    .trash-btn { position: relative; }
+
+    /* [2026-10-12] Tolte le regole del pannello «Raccoon findings» del cestino
+       (contatore, elenco, blocco di consegna): pannello e rotte non ci sono piu'. */
+
+    /* --- Trash dialog --- */
+    #trash-box {
+      /* Niente sfocatura sua (#k44g): dietro ha solo il velo tinta unita del dialogo, non c'è
+         niente da sfocare, ma si rifaceva a ogni fotogramma dello scorrimento. */
+      background: rgba(18, 10, 40, 0.97);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px;
+      width: min(560px, 92vw);
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+    }
+    /* Sotto il cestino la barra e il suo velo non si sfocano: il velo del cestino sfoca già tutto, e
+       tre sfocature una sull'altra a ogni fotogramma facevano scorrere la lista a scatti (#k44g).
+       [22/12/2026 #k44g] Il cestino si cerca fra i FRATELLI di #app, mai con body:has(#trash-dialog…): quello
+       ripassava tutta la pagina a ogni pezzo aggiunto (aprire un giorno: stile 25 → 114 ms con 52.000 nodi). */
+    #app:has(~ #trash-dialog.show) #sidebar,
+    #app:has(~ #trash-dialog.show) #sidebar-overlay {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    .trash-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .trash-head h3 { font-size: 16px; font-weight: 700; }
+    .trash-head-actions { display: flex; align-items: center; gap: 6px; }
+    /* #trash-observatory: regole tolte il 2026-08-20 (Osservatorio staccato dal
+       pannello Cestino); il 2026-09-10 è sparito anche il plugin. */
+    #trash-close { background: none; border: none; color: var(--text-dim); font-size: 24px; line-height: 1; cursor: pointer; padding: 0 4px; }
+    #trash-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    /* `hidden` attribute must beat the display:flex rules above (id+attr specificity) */
+    #trash-list[hidden], #trash-viewer[hidden] { display: none !important; }
+    .trash-empty { color: var(--text-dim); text-align: center; padding: 24px 0; font-size: 14px; }
+    .trash-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(14, 8, 32, 0.5);
+      border: 1px solid rgba(var(--accent-rgb), 0.12);
+    }
+    .trash-item-info { display: flex; flex-direction: column; min-width: 0; }
+    .trash-item-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .trash-item-meta { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+    .trash-item-date { display: block; white-space: nowrap; }
+    /* Model pill in the trash row — same visual family as the session-card pill
+       so an archived chat reads the same as a live one. */
+    .trash-item-model {
+      display: inline-block;
+      margin-right: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      line-height: 1.5;
+      color: var(--accent-bright, var(--accent));
+      background: rgba(var(--accent-rgb), 0.10);
+      border: 1px solid rgba(var(--accent-rgb), 0.20);
+      vertical-align: 1px;
+    }
+    .trash-item-model.is-unknown {
+      color: var(--text-dim);
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.08);
+      font-style: italic;
+    }
+    .trash-item-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .trash-item-actions button {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: none;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--surface2);
+      color: var(--text);
+      transition: all 0.15s ease;
+    }
+    .trash-item-actions button:active { transform: scale(0.92); }
+    .trash-restore { background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%) !important; color: #fff !important; }
+    .trash-purge { color: var(--red) !important; font-size: 16px !important; line-height: 1; padding: 4px 9px !important; }
+    #trash-viewer { display: flex; flex-direction: column; overflow: hidden; }
+    .trash-viewer-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    #trash-viewer-title { flex: 1; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .trash-vbtn {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: 9px;
+      border: 1px solid rgba(var(--border-rgb), 0.32);
+      background: rgba(var(--border-rgb), 0.16);
+      color: var(--text-dim);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      padding: 0;
+      transition: all 0.15s ease;
+    }
+    .trash-vbtn:hover { color: var(--text); }
+    .trash-vbtn:active { transform: scale(0.9); }
+    .trash-vbtn.copied {
+      background: rgba(var(--green-rgb), 0.15);
+      border-color: var(--green);
+      color: var(--green);
+    }
+    #trash-viewer-text {
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text);
+      background: rgba(14, 8, 32, 0.5);
+      border-radius: 12px;
+      padding: 12px;
+      margin: 0;
+    }
+
+    /* --- Link Confirmation Dialog --- */
+    #link-box { width: 300px; }
+    #link-box h3 { margin-bottom: 10px; font-size: 16px; font-weight: 700; }
+    #link-url-preview {
+      font-size: 12px;
+      word-break: break-all;
+      margin-bottom: 18px;
+      line-height: 1.4;
+      max-height: 60px;
+      overflow: hidden;
+    }
+
+    /* --- Streaming text (incrementally markdown-rendered) --- */
+    .streaming-text {
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      font-family: inherit;
+      line-height: 1.5;
+      min-height: 16px;
+      max-width: 100%;
+      overflow: visible;
+    }
+
+    /* Smooth transition from streaming to finalized markdown */
+    .message.finalizing .streaming-text {
+      animation: fadeSwap 0.2s ease;
+    }
+    @keyframes fadeSwap {
+      0% { opacity: 0.5; transform: translateY(1px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    /* --- Streaming cursor --- */
+    .message.assistant.streaming:not(.thinking-state) .streaming-text::after {
+      content: '';
+      display: inline-block;
+      width: 2px;
+      height: 14px;
+      background: var(--accent);
+      margin-left: 1px;
+      vertical-align: text-bottom;
+      box-shadow: 0 0 6px rgba(var(--accent-bright-rgb), 0.6);
+    }
+
+    /* --- Thinking dots (visible waiting state) --- */
+    .thinking-dots {
+      display: flex;
+      gap: 6px;
+      padding: 6px 4px;
+      align-items: center;
+    }
+    .thinking-dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      opacity: 0.35;
+    }
+    .thinking-dots span:nth-child(2) { opacity: 0.65; }
+    .thinking-dots span:nth-child(3) { opacity: 1; box-shadow: 0 0 6px rgba(var(--accent-bright-rgb), 0.6); }
+
+    /* Thinking state — subtle glow on the message bubble */
+    .message.assistant.thinking-state {
+      border-color: rgba(var(--border-rgb), 0.12);
+      box-shadow: 0 1px 8px rgba(0, 0, 0, 0.12), 0 0 20px rgba(var(--glow-rgb), 0.04);
+    }
+
+    /* Live thinking text */
+    .thinking-text {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-dim);
+      font-style: italic;
+      opacity: 0.7;
+      max-height: 120px;
+      overflow-y: auto;
+      padding: 4px 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
+    }
+    .thinking-text::-webkit-scrollbar { width: 3px; }
+    .thinking-text::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* «Steps»: i passaggi intermedi, chiusi in cima alla risposta (chat.js attachStepsToggle) */
+    .thinking-collapsed {
+      font-size: 11px;
+      color: var(--text-dim);
+      opacity: 0.8;          /* 12/10: 0.5 = 2,8:1 */
+      cursor: pointer;
+      padding: 2px 0 4px;
+      user-select: none;
+    }
+    .thinking-collapsed:hover { opacity: 1; }
+    .thinking-expanded {
+      max-height: 200px;
+      overflow-y: auto;
+      font-size: 12px;
+      color: var(--text-dim);
+      font-style: italic;
+      opacity: 0.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      padding: 4px 0 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+
+    .message.assistant.streaming {
+      animation: slideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* --- Session enter/exit transitions --- */
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* --- Options buttons (parsed from <options> blocks) --- */
+    .options-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      clear: both;
+      margin-top: 12px;
+      margin-bottom: 20px; /* #k44g: copia e ascolta (area di tocco compresa) stanno sotto, mai sopra una scelta */
+      padding-top: 12px;
+      border-top: 1px solid rgba(var(--border-rgb), 0.08);
+    }
+
+    .option-btn {
+      background: rgba(var(--accent-bright-rgb), 0.08);
+      border: 1px solid rgba(var(--border-rgb), 0.15);
+      color: var(--accent);
+      padding: 7px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* #k44g: col dito 44 px veri, un tocco storto mandava la risposta sbagliata */
+    @media (pointer: coarse) { .option-btn { min-height: 44px; } }
+
+    .option-btn:active {
+      transform: scale(0.94);
+      background: rgba(109, 40, 217, 0.25);
+      border-color: var(--accent);
+      box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.2);
+    }
+
+    /* --- Tool detail in activity log --- */
+    .al-detail {
+      font-size: 11px;
+      opacity: 0.7;
+      margin-left: 4px;
+      max-width: 200px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* --- Scroll-to-bottom FAB (pill) ---
+       2026-08-16 redesign: SVG chevron instead of the text arrow, stronger
+       contrast, and — crucially — anchored to the composer: chat.js measures
+       #input-area's top edge (ResizeObserver + resize) and publishes
+       --fab-bottom, so the pill ALWAYS floats just above the writing island
+       (growing textarea, toolbar row, keyboard — all accounted for) and never
+       overlaps it. The 70px+inset value is only the pre-measure fallback. */
+    #scroll-bottom-btn {
+      display: none;
+      position: fixed;
+      bottom: var(--fab-bottom, calc(70px + var(--bottom-inset)));
+      right: 16px;
+      height: 36px;
+      min-width: 36px;
+      padding: 0 12px;
+      border-radius: 18px;
+      background: rgba(20, 12, 44, 0.95);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(var(--accent-rgb), 0.45);
+      color: var(--accent-bright, var(--accent));
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      box-shadow: 0 6px 24px rgba(0,0,0,0.5), 0 0 18px rgba(var(--accent-rgb), 0.22);
+      -webkit-tap-highlight-color: transparent;
+      transition: bottom 0.15s ease, transform 0.2s ease, opacity 0.2s ease;
+      animation: fabPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @keyframes fabPop {
+      from { opacity: 0; transform: scale(0.8) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    #scroll-bottom-btn:active {
+      transform: scale(0.92);
+    }
+
+    #scroll-bottom-btn .fab-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #scroll-bottom-btn .fab-arrow svg { display: block; }
+    #scroll-bottom-btn .fab-count {
+      font-size: 11px;
+      color: var(--accent2);
+    }
+    #scroll-bottom-btn .fab-count:empty { display: none; }
+
+    #scroll-bottom-btn.visible { display: flex; }
+
+    /* --- Inline Activity Log (single-line, fading between steps) --- */
+    #inline-activity {
+      display: none;
+      background: none;
+      border-top: 1px solid rgba(var(--border-rgb), 0.08);
+      border-radius: 0;
+      padding: 6px 0 0 0;
+      margin: 6px 0 0 0;
+      max-width: 100%;
+      font-size: 12px;
+      color: var(--text);
+      box-shadow: none;
+      overflow: hidden;
+      min-height: 28px;
+    }
+
+    #inline-activity.active { display: block; }
+
+    /* Hide all completed entries — only current step visible */
+    .activity-log-item {
+      display: none;
+    }
+
+    /* Done summary (shown after completion) */
+    .activity-log-item.done {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 3px 0;
+      font-size: 12px;
+    }
+
+    .activity-log-item .al-icon {
+      flex-shrink: 0;
+      font-size: 11px;
+      opacity: 0.7;
+    }
+
+    .activity-log-item.done .al-icon { color: var(--green); }
+
+    .activity-log-item .al-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0.7;
+      font-size: 12px;
+    }
+
+    .activity-collapsed { display: none; }
+
+    .activity-current {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 2px 0;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      animation: activityFadeIn 0.3s ease;
+    }
+
+    @keyframes activityFadeIn {
+      from { opacity: 0; transform: translateY(2px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .activity-current .activity-spinner {
+      width: 14px; height: 14px;
+      border: 2px solid var(--accent);
+      border-radius: 50%;
+      box-shadow: 0 0 6px rgba(var(--accent-bright-rgb), 0.5);
+      flex-shrink: 0;
+    }
+
+    .activity-elapsed {
+      font-size: 11px;
+      color: var(--text-dim);
+      opacity: 0.5;
+      margin-left: auto;
+    }
+
+    .al-detail {
+      color: var(--text-dim);
+      font-weight: 400;
+    }
+
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .activity-spinner {
+      width: 12px; height: 12px;
+      border: 2px solid var(--accent);
+      border-right-color: var(--accent2);
+      border-radius: 50%;
+      box-shadow: 0 0 6px rgba(var(--accent-bright-rgb), 0.5);
+    }
+
+    ::-webkit-scrollbar { width: 3px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(var(--border-rgb), 0.12); border-radius: 2px; }
+

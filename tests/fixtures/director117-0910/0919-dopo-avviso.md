@@ -1,0 +1,1 @@
+Non devo aggiornare nessuna scheda, perché in questa sessione non ho toccato il codice della Machine. Ho cambiato solo le istruzioni delle squadre e le schede, e quelle sono già aggiornate.

@@ -1,6 +1,6 @@
 /* The 151 Machine — UI: plugin loader, apps panel, global API */
 
-// ─── Plugin script version stamp GIRO PRESTAZIONI ────────
+// ─── Plugin script version stamp — the owner 2026-08-27, GIRO PRESTAZIONI ────────
 // This used to be `?t=' + Date.now()`, which gave every plugin script a URL
 // that had never been seen before and could never be seen again. MEASURED: the
 // enabled plugins ship 964 KB of client.js (entertainment alone is 487 KB), and
@@ -11,7 +11,7 @@
 // never benefits.
 //
 // window.__CODE_HASH is the same content-stable hash index.html stamps on core
-// JS/CSS (server/index.js getIndexHtml), and it covers plugins/ and
+// JS/CSS (server/rotte-pagina.js getIndexHtml), and it covers plugins/ and
 // public/plugins/ (server/build-hash.js CONTENT_ROOTS) — so editing a plugin
 // client DOES move it, and the browser re-fetches. Falling back to Date.now()
 // keeps the old behaviour if the hash is somehow absent: worse caching, never
@@ -83,64 +83,60 @@ function openAppsPanel() {
 window.openAppsPanel = openAppsPanel;
 
 // ── Apps panel: editorial grouped layout ──────────────────────────────────
-// The panel is a curated hub, not a flat plugin list. Two groups, in order
-// ("Scuola", the portals, removed 2026-10-12):
-//   "Le mie cose" (viola)  — personal apps (empty in this copy: the notes check
-//                            needed a server route this copy does not have)
-//   "Sistema" (grigio)     — mechanical utilities at the bottom: Backup, Update, Pulizia
+// The panel is a curated hub, not a flat plugin list. One group today:
+//   "Sistema" (grigio)     — mechanical utilities: Backup, Update, Pulizia
 // Items are one of three kinds:
 //   plugin   → an app-category plugin (openApp); only rendered if present+enabled
-//   skill    → opens a fresh blank session running a slash-command (_launchSkill)
-//   endpoint → fires a server POST in place (Backup)
+//   endpoint → fires a server POST in place and shows its text report
+//   action   → a local gesture (restartMachine)
 // Plugin items inherit their real icon/name/description from /api/plugins (so
-// they look exactly as they do elsewhere). skill/endpoint items carry their own.
+// they look exactly as they do elsewhere). endpoint/action items carry their own.
+// The panel descriptions share ONE form, ENGLISH (the owner, 2026-08-20): bare
+// verb + object, two words, no article, no trailing period.
 var APP_GROUPS = [
-  { id: 'mine', items: [
-    // The panel descriptions (Backup · Updates · Cleanup) share
-    // ONE form, corrected to ENGLISH on 2026-08-20 (round 2, punto 3 — the owner
-    // wanted English, not shortened Italian): bare verb + object, two words, no
-    // article, no trailing period. The rest of the panel is English, so an
-    // Italian island in it read as a mistake.
-  ]},
   { id: 'system', items: [
     // Backup is a plugin since 16/10/2026 (plugins/backup/): the Entertainment
-    // disk, plus the nightly backup that this tile used to start.
+    // disk, plus the nightly offsite box copy that this tile used to start.
     { kind: 'plugin', pluginId: 'backup', desc: 'Update disk' },
     { kind: 'plugin', pluginId: 'updates', desc: 'Update everything' },
-    // [07/11/2026] Terminal tolto: i comandi si scrivono in chat con «!» (server/comando-chat.js).
     { kind: 'endpoint', endpoint: '/system-cleanup', report: true, running: 'Cleaning up…', title: 'System cleanup', icon: IC.broom, label: 'Cleanup', desc: 'Free space' },
-    // [17/10/2026] il proprietario: il riavvio della Machine è una voce in fondo. Stessa
+    // [17/10/2026] Il proprietario: il riavvio della Machine è una voce in fondo. Stessa
     // strada di prima (sessions.js, _ecosystemRestart: conferma, poi POST
     // /ecosystem-restart); prima stava nella pressione lunga della freccina.
-    // [12/11/2026 ] il proprietario: i super agenti si scelgono qui, in fondo («tanto è vuota»);
-    // subito sopra «Restart machine», che resta l'ultima.
+    // [12/11/2026 #5dtk] Il proprietario: i super agenti si scelgono qui, in fondo («tanto è vuota»);
+    // subito sopra «Restart machine», che resta l'ultima (il proprietario 17/10, tests/riavvio-plugin.test.js).
     { kind: 'plugin', pluginId: 'super-agents', desc: 'Choose agents' },
     { kind: 'action', action: 'restartMachine', icon: IC.power, label: 'Restart machine', desc: 'Restart everything' }
   ]}
 ];
 
-// Run an item's action. Plugins open in-panel; skills open a fresh session;
-// endpoints POST in place with a toast.
+var ENDPOINT_MAX_MS = 200000; // più dei 180 s di server/rotte-sistema.js
+var _endpointInCorso = {};
+
+// Run an item's action. Plugins open in-panel; endpoints POST in place and
+// show their report.
 async function runAppItem(item) {
   if (item.kind === 'plugin') { openApp(item.pluginId); return; }
-  if (item.kind === 'skill') {
-    closeAppsPanel();
-    if (typeof window._launchSkill === 'function') window._launchSkill(item.command, item.title || item.label);
-    return;
-  }
   if (item.kind === 'endpoint') {
-    if (item.report) {
-      // Mechanical script that returns a text report to read (update, cleanup). Show a spinner toast, then the output in a modal.
-      closeAppsPanel();
-      showToast(item.running || 'Please wait…');
-      try {
-        var r = await api('POST', item.endpoint);
-        showReportModal(item.title || item.label, (r && r.output) || 'No output.');
-      } catch (e) { showToast('Action failed'); }
-    } else {
-      try { await api('POST', item.endpoint); showToast(item.toast || 'Done'); }
-      catch (e) { showToast('Action failed'); }
-    }
+    // Mechanical script that returns a text report to read (cleanup).
+    // The toast stays until the end, then the output in a modal.
+    closeAppsPanel();
+    var dice = item.running || 'Please wait…';
+    showToast(dice, '', ENDPOINT_MAX_MS);
+    if (_endpointInCorso[item.endpoint]) return; // già in corso: lo ridice e basta
+    _endpointInCorso[item.endpoint] = true;
+    // Non api(): smette a 120 s, il server ne concede 180 allo script (#k44g).
+    var ferma = new AbortController(), scade = setTimeout(function() { ferma.abort(); }, ENDPOINT_MAX_MS);
+    try {
+      var res = await window.UI.authFetch('/api' + item.endpoint, { method: 'POST', signal: ferma.signal });
+      var r = await res.json();
+      if (!r || (r.error && !r.output)) throw new Error((r && r.error) || 'no answer');
+      var t = document.getElementById('general-toast');
+      if (t && t.textContent === dice) t.className = '';
+      showReportModal(item.title || item.label, r.output || 'No output.');
+    } catch (e) { showToast('Action failed'); }
+    clearTimeout(scade);
+    delete _endpointInCorso[item.endpoint];
     return;
   }
   if (item.kind === 'action' && item.action === 'restartMachine') {
@@ -203,7 +199,7 @@ function buildAppItem(item, app) {
   el.onkeydown = function(e) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
-    // A modalità offline le carte sono spente (main.css: pointer-events none):
+    // A modalità offline le carte sono spente (css/barra-alta-telefono.css, «Le modalità»: pointer-events none):
     // la tastiera non deve aggirarlo.
     if (document.documentElement.getAttribute('data-modalita') === 'offline') return;
     runAppItem(item);
@@ -211,12 +207,36 @@ function buildAppItem(item, app) {
   return el;
 }
 
-function closeAppsPanel() {
+// #68a2: da 1200px la barra destra è inchiodata aperta (css/pannelli-accesso.css). Lì le
+// chiusure (X, overlay, scorrimento, «chiudi dopo l'azione», plugin) non fanno
+// niente, così 'open' dice sempre il vero; `forza` serve solo a pinAppsPanel
+// quando la finestra torna stretta.
+var appsWide = window.matchMedia ? window.matchMedia('(min-width: 1200px)') : null;
+
+function closeAppsPanel(forza) {
+  if (forza !== true && appsWide && appsWide.matches) return;
   appsPanel.classList.remove('open');
   appsOverlay.classList.remove('show');
   appsBtn.classList.remove('panel-open');
 }
 window.closeAppsPanel = closeAppsPanel;
+
+// #68a2: finestra larga → barra aperta e piena; torna stretta → chiusa, come
+// sul telefono. Si chiama dopo il login (init.js), poi a ogni cambio di larghezza.
+function pinAppsPanel() {
+  if (!appsWide) return;
+  var sync = function() {
+    if (appsWide.matches) { if (!appsPanel.classList.contains('open')) openAppsPanel(); }
+    else if (appsPanel.classList.contains('open')) closeAppsPanel(true);
+  };
+  if (!pinAppsPanel._on) {
+    pinAppsPanel._on = true;
+    if (appsWide.addEventListener) appsWide.addEventListener('change', sync);
+    else if (appsWide.addListener) appsWide.addListener(sync);
+  }
+  sync();
+}
+window.pinAppsPanel = pinAppsPanel;
 
 function toggleAppsPanel() {
   if (appsPanel.classList.contains('open')) {
@@ -257,6 +277,12 @@ async function loadAppPlugins() {
 // A group with no available items is skipped entirely.
 function renderAppsPanel(appById) {
   appsList.innerHTML = '';
+  // #ca07 (il proprietario 07/12, ultimo giro): il calendario è la PRIMA cosa OVUNQUE,
+  // telefono compreso («still at the bottom... weird»); con la card Obsidian
+  // tolta i tasti restano vicini. «Restart machine» resta l'ultima card.
+  var calSlot = document.createElement('div');
+  calSlot.id = 'calendar-slot';
+  appsList.appendChild(calSlot);
   APP_GROUPS.forEach(function(group) {
     var items = group.items.filter(function(it) {
       return it.kind !== 'plugin' || appById[it.pluginId];
@@ -270,6 +296,8 @@ function renderAppsPanel(appById) {
     });
     appsList.appendChild(section);
   });
+  var cal = window.The151Machine && window.The151Machine.get('calendar');
+  if (cal && typeof cal.renderWidget === 'function') cal.renderWidget(calSlot);
 }
 
 function backToAppsList() {
@@ -457,7 +485,6 @@ document.addEventListener('touchend', function(e) {
 })();
 
 // --- The151Machine Plugin API ---
-var _wsMessageHandlers = [];
 window.The151Machine = {
   plugins: {},
   register: function(pluginId, handlers) {
@@ -471,19 +498,10 @@ window.The151Machine = {
   getActiveSession: function() { return activeSessionId; },
   openAppsPanel: openAppsPanel,
   closeAppsPanel: closeAppsPanel,
-  getAppsContainer: function() { return appsContainer; },
-  // Subscribe to WS messages (plugins call this)
-  onWsMessage: function(handler) {
-    if (typeof handler === 'function') _wsMessageHandlers.push(handler);
-  },
   // --- Slot System ---
-  // [2026-10-16] registerStatusWidget/removeStatusWidget tolti con la barra in
-  // alto (#status-bar-slot) in cui scrivevano: nessun plugin li chiamava.
   _toolbarActions: {},
 
   registerToolbarAction: function(id, opts) {
-    // ('file-browser-browse' dropped 2026-08-20 — the File Browser app is gone.)
-    if (id === 'quick-actions-backup') return;
     var slot = document.getElementById('toolbar-slot');
     if (!slot) return;
     var el = slot.querySelector('[data-action-id="' + id + '"]');
@@ -540,7 +558,7 @@ window.The151Machine = {
 // inline compose panel a Super-Agent card opens (optional first message +
 // spawn-model selector), only anchored ABOVE the button, since the button lives
 // at the bottom of the sidebar. The model defaults to Opus
-// (SPAWN_MODEL_DEFAULTS.overseer in sessions.js) so a new working session never
+// (SPAWN_MODEL_DEFAULTS.overseer in sessioni-launcher.js) so a new working session never
 // silently burns the weekly Fable budget. Send with an empty box = exactly the
 // old behaviour (blank Overseer-routed session). A second click closes it.
 var allTeamsBtn = document.getElementById('all-teams-btn');

@@ -33,6 +33,17 @@
     "hasClient": true
   },
   {
+    "id": "calendar",
+    "name": "Calendar",
+    "version": "1.0.0",
+    "description": "The calendar of the days: one page per day from your own apps (note, health, school, watched, music, places)",
+    "type": "native",
+    "category": "utility",
+    "icon": null,
+    "enabled": true,
+    "hasClient": true
+  },
+  {
     "id": "chime-notifications",
     "name": "Chime & Notifications",
     "version": "1.0.0",

@@ -1,10 +1,10 @@
-// Meno risvegli a schermo acceso (10/11/2026, batteria ).
-// Su un telefono vero la Machine consumava ~9%/ora di schermo: a pagina ferma bussava ~25
+// Meno risvegli a schermo acceso (10/11/2026, batteria #txf3).
+// Sul S24 la Machine consumava ~9%/ora di schermo: a pagina ferma bussava ~25
 // volte al minuto e si svegliava ogni secondo. Qui:
-//   A. topbar.js in una sandbox: in 2 minuti di giri da 5 s la pastiglia 5h/7d
-//      (/api/status/claude-cli-usage) si chiede al massimo 3 volte, non 25.
-//   B. I due battiti locali al secondo sono lenti: topbar-modello ≥ 3 s,
-//      dettatura-riattacco ≥ 3 s.
+//   A. la pastiglia dell'uso (uso-claude.js, #pl13) gira sul battito ogni ≥60 s;
+//      topbar.js non la chiede più.
+//   B. I battiti locali al secondo sono lenti: topbar-modello ≥ 3 s;
+//      dettatura-riattacco non esiste più (#cc13: il ponte WS era morto).
 //   C. Il telefono (OfflineBridge.java): nessuna sonda in sottofondo — la
 //      guardia inPrimoPiano è in testa a sondaInSfondo, l'unica porta dei
 //      callback di rete e della riprova.
@@ -53,20 +53,22 @@ function topbarInSandbox() {
 
 console.log('battiti-lenti — meno risvegli a schermo acceso');
 
-t('A. la pastiglia 5h/7d si chiede al massimo una volta al minuto (era ogni 5 s)', () => {
+t('A. la pastiglia dell\'uso si chiede al massimo una volta al minuto (era ogni 5 s)', () => {
+  // Da #pl13 (13/12) la pastiglia vive in uso-claude.js, col suo battito.
+  const src = leggi('public/js/uso-claude.js');
+  const m = src.match(/Battito\.ogni\('uso-claude', (\w+), poll\)/);
+  assert.ok(m, 'uso-claude.js non registra il suo giro sul battito');
+  const ms = Number((src.match(new RegExp('var ' + m[1] + ' = (\\d+)')) || [])[1]);
+  assert.ok(ms >= 60000, 'uso-claude: un giro ogni ' + ms + ' ms (prima 5000)');
   const s = topbarInSandbox();
-  const giro = s.battiti['topbar-poll'];
-  assert.ok(giro, 'topbar-poll registrato sul battito');
-  for (let i = 0; i < 24; i++) { giro.fn(); s.avanti(giro.ms); } // 2 minuti
-  const cc = s.chiamate.filter((u) => u.includes('/api/status/claude-cli-usage')).length;
-  assert.ok(cc >= 1 && cc <= 3, 'claude-cli-usage in 2 minuti: ' + cc + ' (prima 24)');
+  for (let i = 0; i < 24; i++) { s.battiti['topbar-poll'].fn(); s.avanti(5000); }
+  assert.strictEqual(s.chiamate.filter((u) => u.includes('/api/status/claude-cli-usage')).length, 0, 'topbar.js chiede ancora l\'uso');
 });
 
 t('B. i battiti locali non svegliano più la pagina ogni secondo', () => {
   const s = topbarInSandbox();
   assert.ok(s.battiti['topbar-modello'] && s.battiti['topbar-modello'].ms >= 3000, 'topbar-modello: ' + (s.battiti['topbar-modello'] || {}).ms);
-  const m = leggi('public/js/dictation.js').match(/Battito\.ogni\('dettatura-riattacco',\s*(\d+)/);
-  assert.ok(m && Number(m[1]) >= 3000, 'dettatura-riattacco: ' + (m && m[1]));
+  assert.ok(!/dettatura-riattacco/.test(leggi('public/js/dictation.js')), 'dettatura-riattacco è tornato: il ponte WS della dettatura è morto dal 12/10 (#cc13)');
 });
 
 t('C. il telefono non sonda il PC con l\'app in sottofondo', () => {

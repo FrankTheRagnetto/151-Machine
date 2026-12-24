@@ -1,5 +1,5 @@
-// Quale PC serve l'app del telefono: il principale o la riserva (24/12/2026).
-// La riserva è facoltativa: vale solo con plugins.Riserva.url nella config.
+// Quale PC serve l'app del telefono: il principale o la riserva (24/12/2026 #qta7).
+// Il proprietario: «would be very cool if it also worked from the test computer».
 //
 //   A. SceltaHost.java (Java puro) COMPILATO e FATTO GIRARE qui sul PC, insieme a
 //      GiudiceRete: principale su → nessuna mossa; giù + riserva su → riserva;
@@ -8,6 +8,7 @@
 //   B. Il cablaggio: la sonda all'altro host parte solo da un «giù» o dalla
 //      riserva, mai a principale su; il cambio passa da recreate() con la config
 //      messa prima di super.onCreate; mai a dettatura accesa.
+// Sul telefono vero: resta da provare (vedi il registro del 24/12).
 'use strict';
 const assert = require('assert');
 const fs = require('fs');
@@ -34,12 +35,7 @@ function javac() {
     const j = path.join(cand[1], d, 'bin/javac');
     if (fs.existsSync(j)) return j;
   }
-  // Public copy: also JAVA_HOME and the PATH; with no JDK at all, test A is skipped (said aloud), not failed.
-  if (process.env.JAVA_HOME && fs.existsSync(path.join(process.env.JAVA_HOME, 'bin/javac'))) return path.join(process.env.JAVA_HOME, 'bin/javac');
-  for (const d of (process.env.PATH || '').split(path.delimiter)) {
-    if (d && fs.existsSync(path.join(d, 'javac'))) return path.join(d, 'javac');
-  }
-  return null;
+  throw new Error('javac non trovato (~/jdk21 o ~/jdks): la prova A non può girare');
 }
 
 t('A. la scelta, compilata e fatta girare', () => {
@@ -87,7 +83,6 @@ public class Prova {
 }
 `);
     const jc = javac();
-    if (!jc) { console.log('    (skipped: no JDK found; set JAVA_HOME to run this part)'); return; }
     execFileSync(jc, ['-d', dir, ...['SceltaHost', 'GiudiceRete', 'Prova'].map((f) => path.join(pkg, f + '.java'))], { stdio: 'pipe' });
     const out = execFileSync(path.join(path.dirname(jc), 'java'), ['-cp', dir, 'com.the151universe.machine.Prova'], { encoding: 'utf8' });
     assert.strictEqual(out.trim(), [
@@ -131,7 +126,7 @@ t('B2. il cambio di host: config prima di super.onCreate, recreate(), mai a dett
   const src = nudo('MainActivity.java');
   const nasce = src.slice(src.indexOf('protected void onCreate'), src.indexOf('offline.installa('));
   const cfg = nasce.indexOf('if (scelta.suRiserva) config = configCon(urlRiserva);');
-  // lastIndexOf: il super.onCreate che fa nascere il Bridge è l'ultimo (prima c'è quello della schermata dell'indirizzo, che esce subito).
+  // lastIndexOf: il super.onCreate che fa nascere il Bridge è l'ultimo (prima c'è quello della schermata dell'indirizzo, #mp7v, che esce subito).
   assert.ok(cfg > 0 && cfg < nasce.lastIndexOf('super.onCreate(savedInstanceState)'), 'config della riserva prima di super.onCreate');
   assert.ok(/new SceltaHost\(passaggio\);\s*passaggio = null;/.test(nasce), 'la mossa si legge una volta sola');
   const passa = src.slice(src.indexOf('void passa('), src.indexOf('public void onDestroy'));

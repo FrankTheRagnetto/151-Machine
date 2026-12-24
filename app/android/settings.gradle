@@ -1,4 +1,6 @@
 include ':app'
+// i pezzi di casa (android/casa): un modulo che non sta in ogni copia del codice
+if (new File(settingsDir, 'casa/build.gradle').exists()) include ':casa'
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
 

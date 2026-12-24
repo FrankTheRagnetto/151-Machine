@@ -1,10 +1,10 @@
 'use strict';
-// Updates: un gesto solo («I typically just update
+// Updates: un gesto solo (il proprietario 16/10/2026: «I typically just update
 // everything», poi «così clicco solo su update sarebbe gasante»). In cima il
 // numero e il bottone «Update everything», con una conferma nello stesso
 // blocco prima dell'avvio; il comando da copiare resta come seconda strada; i
 // canali sotto, chiusi di base; un canale scaduto o in errore non si dice mai
-// «up to date»; colori solo dalle variabili di main.css. La vista viva:
+// «up to date»; colori solo dalle variabili del CSS della pagina (css/base.css). La vista viva:
 // domanda della password type=password + autocomplete new-password, svuotata
 // all'invio; nessun bottone Stop (/hack: fermare pacman a metà rompe il sistema).
 // Puro: niente server, niente browser. La vista è una funzione (api.view) che
@@ -12,11 +12,12 @@
 // rapporto del designer.
 const fs = require('fs');
 const path = require('path');
+const { cssPagina } = require('./fixtures/sorgenti');
 const vm = require('vm');
 const R = path.join(__dirname, '..');
 const src = fs.readFileSync(path.join(R, 'plugins', 'updates', 'client.js'), 'utf8');
 const server = fs.readFileSync(path.join(R, 'plugins', 'updates', 'server.js'), 'utf8');
-const mainCss = fs.readFileSync(path.join(R, 'public', 'css', 'main.css'), 'utf8');
+const mainCss = cssPagina();
 let rossi = 0, n = 0;
 function t(nome, fn) { n++; try { fn(); console.log('  ✓ ' + nome); } catch (e) { rossi++; console.log('  ✗ ' + nome + ' — ' + e.message); } }
 function ok(c, m) { if (!c) throw new Error(m); }
@@ -106,7 +107,7 @@ t('CSS del plugin: nessun colore scritto a mano, solo variabili', () => {
   ok(css, 'blocco CSS non trovato');
   const hex = css.match(/#[0-9a-fA-F]{3,8}\b/g), lit = css.match(/rgba?\(\s*\d/g), named = css.match(/:\s*(white|black)\b/g);
   ok(!hex && !lit && !named, 'colori scritti a mano: ' + JSON.stringify([hex, lit, named]));
-  for (const v of ['--green-rgb', '--orange-rgb', '--red-rgb']) ok(mainCss.includes(v + ':'), v + ' manca in main.css');
+  for (const v of ['--green-rgb', '--orange-rgb', '--red-rgb']) ok(mainCss.includes(v + ':'), v + ' manca nel CSS della pagina');
 });
 t('bersagli da 44px (52 il gesto principale e le risposte)', () => {
   for (const [sel, min] of [['.upd-go{', 52], ['.upd-ans{', 52], ['.upd-copy,.upd-copy2{', 44], ['.upd-again{', 44], ['.upd-ch>summary{', 44], ['.upd-alt>summary{', 44], ['.upd-ghost{', 44], ['.upd-send{', 44], ['.upd-in{', 44]]) {

@@ -8,12 +8,13 @@ app/android/.gradle/
 *.log
 uploads/
 plugins/_registry.json
+# la mappa «file → prove»: la rigenera ogni notte tools/notte-prove.js (#gt13 T3)
+tests/mappa.json
 plugins/**/.tokens.json
 plugins/**/.spotify-tokens.json
 plugins/**/.playwright-data/
 plugins/**/.browser-session/
 plugins/**/.downloads/
-lab-reviews.json
 server/daemon/
 
 
@@ -59,7 +60,6 @@ public/calibration.png
 public/row1_crop.png
 public/slot_compare.png
 .gitignore_check
-lab-reviews.backup-*.json
 
 # Runtime usage log + ad-hoc backup artifacts (never commit)
 server/.usage-log.jsonl

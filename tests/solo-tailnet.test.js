@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// LA MACHINE RISPONDE SOLO AL PC E AL TAILSCALE DI il proprietario
+// LA MACHINE RISPONDE SOLO AL PC E AL TAILSCALE DEL PROPRIETARIO (il proprietario 12/11/2026, #56p7)
 //
 // Prima: il server ascoltava su '::' porta 3170 e rispondeva a chiunque lo
 // raggiungesse (anche il Wi-Fi di casa); a fermare gli estranei c'era solo la
@@ -13,6 +13,9 @@
 //   B. il muro su un server http vero in questo processo, con l'indirizzo del
 //      socket finto (LAN → 403 su / e /api/sessions, upgrade WS chiuso, log
 //      una riga sola; loopback e Tailscale passano; X-Forwarded-For non conta);
+//   B2. la rete arriva DOPO l'avvio (24/12/2026, #qta7: il PC di prova dopo un
+//      riavvio rifiutava tutti per sempre): il muro richiede a tailscale chi è
+//      il PC, col freno, e HTTP, upgrade WS, login e origini guariscono insieme;
 //   C. il cablaggio in server/index.js: il muro è il PRIMO app.use, l'upgrade
 //      lo chiama per primo, /api/login non confronta più nessuna parola;
 //   D. il server VERO (l'istanza usa-e-getta del cancello, tools/gate-istanza.sh):
@@ -44,11 +47,11 @@ async function t(nome, fn) {
 let mod = {};
 try { mod = require(path.join(ROOT, 'server', 'solo-tailnet.js')); }
 catch (e) { console.log('  (server/solo-tailnet.js non si carica: ' + e.message + ')'); }
-const { eAmmesso, creaMuro, socketAmmesso } = mod;
+const { eAmmesso, creaMuro, socketAmmesso, leggiTailscale } = mod;
 
-const AMMESSI = ['127.0.0.1', '::1', '::ffff:127.0.0.1', '100.101.102.104', '::ffff:100.101.102.103', 'fd7a:115c:a1e0::1',
-  '127.255.0.9', '100.64.0.0', '100.127.255.255', '0:0:0:0:0:0:0:1', 'fd7a:115c:a1e0:ab12:4843:cd96:6253:84b'];
-const RIFIUTATI = ['192.168.1.10', '::ffff:192.168.1.10', '10.0.0.2', '100.63.255.255', '100.128.0.1', '8.8.8.8', 'fe80::1',
+const AMMESSI = ['127.0.0.1', '::1', '::ffff:127.0.0.1', '100.101.102.2', '::ffff:100.101.102.1', 'fd7a:115c:a1e0::1',
+  '127.255.0.9', '100.64.0.0', '100.127.255.254', '0:0:0:0:0:0:0:1', 'fd7a:115c:a1e0:ab12:4843:cd96:6253:84b'];
+const RIFIUTATI = ['192.168.0.10', '::ffff:192.168.0.10', '10.0.0.2', '100.63.255.255', '100.128.0.1', '8.8.8.8', 'fe80::1',
   '', null, undefined, '::', 'localhost', '::ffff:10.0.0.2', 'fd7a:115c:a1e1::1', '172.17.0.1', '1.127.0.0.1'];
 
 (async () => {
@@ -59,24 +62,24 @@ const RIFIUTATI = ['192.168.1.10', '::ffff:192.168.1.10', '10.0.0.2', '100.63.25
 
   await t('socketAmmesso: Tailscale solo se entrato da tailscale0, loopback solo da loopback', () => {
     assert.strictEqual(typeof socketAmmesso, 'function', 'socketAmmesso non c\'è');
-    const TS = ['100.101.102.103', 'fd7a:115c:a1e0::1234:5678'];
-    assert.strictEqual(socketAmmesso('::ffff:100.101.102.104', '::ffff:100.101.102.103', TS), true);
-    assert.strictEqual(socketAmmesso('fd7a:115c:a1e0::1', 'fd7a:115c:a1e0::1234:5678', TS), true);
-    assert.strictEqual(socketAmmesso('100.101.102.104', '192.168.1.77', TS), false, '100.x dal Wi-Fi (CGNAT/hotspot) passa');
-    assert.strictEqual(socketAmmesso('::ffff:100.101.102.104', '::ffff:192.168.1.77', TS), false);
+    const TS = ['100.101.102.1', 'fd7a:115c:a1e0::aa:2'];
+    assert.strictEqual(socketAmmesso('::ffff:100.101.102.2', '::ffff:100.101.102.1', TS), true);
+    assert.strictEqual(socketAmmesso('fd7a:115c:a1e0::1', 'fd7a:115c:a1e0::aa:2', TS), true);
+    assert.strictEqual(socketAmmesso('100.101.102.2', '192.168.0.32', TS), false, '100.x dal Wi-Fi (CGNAT/hotspot) passa');
+    assert.strictEqual(socketAmmesso('::ffff:100.101.102.2', '::ffff:192.168.0.32', TS), false);
     assert.strictEqual(socketAmmesso('127.0.0.1', '127.0.0.1', TS), true);
     assert.strictEqual(socketAmmesso('::1', '::1', TS), true);
-    assert.strictEqual(socketAmmesso('127.0.0.1', '192.168.1.77', TS), false, 'loopback con locale non loopback passa');
-    assert.strictEqual(socketAmmesso('192.168.1.10', '192.168.1.77', TS), false);
+    assert.strictEqual(socketAmmesso('127.0.0.1', '192.168.0.32', TS), false, 'loopback con locale non loopback passa');
+    assert.strictEqual(socketAmmesso('192.168.0.10', '192.168.0.32', TS), false);
   });
 
   console.log('\nB) il muro su un server http vero, indirizzi del socket simulati');
   await t('creaMuro esiste', () => assert.strictEqual(typeof creaMuro, 'function'));
   if (typeof creaMuro === 'function') {
     const righe = [];
-    const NOME = 'my-pc.example.ts.net';
+    const NOME = 'my-pc.tail0.ts.net';
     const muro = creaMuro({
-      tailscale: { ip: ['100.101.102.103', 'fd7a:115c:a1e0::1234:5678'], nomi: ['my-pc', NOME] },
+      tailscale: { ip: ['100.101.102.1', 'fd7a:115c:a1e0::aa:2'], nomi: ['my-pc', NOME] },
       origini: new Set([`http://${NOME}:3170`, 'capacitor://localhost', 'http://127.0.0.1:3170']),
       log: (r) => righe.push(r),
     });
@@ -105,36 +108,36 @@ const RIFIUTATI = ['192.168.1.10', '::ffff:192.168.1.10', '10.0.0.2', '100.63.25
     });
     const WS = { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==' };
 
-    finto = { r: '192.168.1.10', l: '192.168.1.77' };
-    await t('LAN 192.168.1.10 → 403 su /', async () => { const r = await chiedi('/'); assert.strictEqual(r.s, 403); assert.ok(/Not on your Tailscale/.test(r.b)); });
-    await t('LAN 192.168.1.10 → 403 su /api/sessions', async () => assert.strictEqual((await chiedi('/api/sessions')).s, 403));
+    finto = { r: '192.168.0.10', l: '192.168.0.32' };
+    await t('LAN 192.168.0.10 → 403 su /', async () => { const r = await chiedi('/'); assert.strictEqual(r.s, 403); assert.ok(/Not on your Tailscale/.test(r.b)); });
+    await t('LAN 192.168.0.10 → 403 su /api/sessions', async () => assert.strictEqual((await chiedi('/api/sessions')).s, 403));
     await t('LAN con X-Forwarded-For: 127.0.0.1 → 403 lo stesso (le intestazioni non contano)', async () =>
-      assert.strictEqual((await chiedi('/', { 'X-Forwarded-For': '127.0.0.1', 'X-Real-IP': '100.101.102.104' })).s, 403));
+      assert.strictEqual((await chiedi('/', { 'X-Forwarded-For': '127.0.0.1', 'X-Real-IP': '100.101.102.2' })).s, 403));
     await t('LAN → upgrade WS chiuso, mai 101', async () => {
       const r = await chiedi('/ws?token=x', WS);
       assert.notStrictEqual(r.s, 101); assert.strictEqual(upgradeVisti[upgradeVisti.length - 1], 'chiuso');
     });
     await t('il log non s\'inonda: 4 rifiuti dallo stesso indirizzo = 1 riga (indirizzo e percorso)', () => {
-      const mie = righe.filter((r) => r.includes('192.168.1.10'));
+      const mie = righe.filter((r) => r.includes('192.168.0.10'));
       assert.strictEqual(mie.length, 1, JSON.stringify(righe));
-      assert.ok(/192\.168\.1\.10/.test(mie[0]) && /\//.test(mie[0]));
+      assert.ok(/192\.168\.0\.10/.test(mie[0]) && /\//.test(mie[0]));
     });
-    finto = { r: '::ffff:192.168.1.10', l: '::ffff:192.168.1.77' };
-    await t('LAN in forma IPv6 (::ffff:192.168.1.10) → 403', async () => assert.strictEqual((await chiedi('/')).s, 403));
-    finto = { r: '100.101.102.104', l: '192.168.1.77' };
-    await t('A: un 100.x arrivato dal Wi-Fi (locale 192.168.1.77, CGNAT/hotspot) → 403', async () => assert.strictEqual((await chiedi('/')).s, 403));
-    finto = { r: '127.0.0.1', l: '192.168.1.77' };
+    finto = { r: '::ffff:192.168.0.10', l: '::ffff:192.168.0.32' };
+    await t('LAN in forma IPv6 (::ffff:192.168.0.10) → 403', async () => assert.strictEqual((await chiedi('/')).s, 403));
+    finto = { r: '100.101.102.2', l: '192.168.0.32' };
+    await t('A: un 100.x arrivato dal Wi-Fi (locale 192.168.0.32, CGNAT/hotspot) → 403', async () => assert.strictEqual((await chiedi('/')).s, 403));
+    finto = { r: '127.0.0.1', l: '192.168.0.32' };
     await t('A: «loopback» con indirizzo locale non loopback → 403', async () => assert.strictEqual((await chiedi('/')).s, 403));
-    finto = { r: '::ffff:100.101.102.104', l: '::ffff:100.101.102.103' };
-    await t('Tailscale 100.101.102.104 entrato da tailscale0 → passa', async () => assert.strictEqual((await chiedi('/api/sessions', { Host: NOME + ':3170' })).s, 200));
+    finto = { r: '::ffff:100.101.102.2', l: '::ffff:100.101.102.1' };
+    await t('Tailscale 100.101.102.2 entrato da tailscale0 → passa', async () => assert.strictEqual((await chiedi('/api/sessions', { Host: NOME + ':3170' })).s, 200));
     await t('Tailscale → upgrade WS con l\'Origin dell\'app Android passa (101)', async () =>
       assert.strictEqual((await chiedi('/ws', { ...WS, Host: NOME + ':3170', Origin: `http://${NOME}:3170` })).s, 101));
     finto = null;
     await t('loopback vero → passa', async () => assert.strictEqual((await chiedi('/')).s, 200));
     await t('B: Host «evil.example» da loopback → 403 (DNS rebinding)', async () => assert.strictEqual((await chiedi('/', { Host: 'evil.example' })).s, 403));
     await t('B: Host «evil.example:3170» da loopback → 403', async () => assert.strictEqual((await chiedi('/', { Host: 'evil.example:3170' })).s, 403));
-    await t('B: Host buoni passano (localhost:3170, [::1]:3170, my-pc, nome Tailscale, 100.101.102.103)', async () => {
-      for (const h of ['localhost:3170', '[::1]:3170', 'my-pc', NOME + ':3170', NOME + '.', '100.101.102.103:3170', '[fd7a:115c:a1e0::1234:5678]:3170']) {
+    await t('B: Host buoni passano (localhost:3170, [::1]:3170, nome corto, nome Tailscale, 100.101.102.1)', async () => {
+      for (const h of ['localhost:3170', '[::1]:3170', 'my-pc', NOME + ':3170', NOME + '.', '100.101.102.1:3170', '[fd7a:115c:a1e0::aa:2]:3170']) {
         assert.strictEqual((await chiedi('/', { Host: h })).s, 200, 'Host ' + h);
       }
     });
@@ -154,19 +157,67 @@ const RIFIUTATI = ['192.168.1.10', '::ffff:192.168.1.10', '10.0.0.2', '100.63.25
       assert.strictEqual(muro.richiestaAmmessa(req('capacitor://localhost')), true);
       assert.strictEqual(muro.richiestaAmmessa(req(undefined, 'evil.example')), false);
     });
+    // [/hack 24/12/2026] Passata da un proxy = rifiutata: un `tailscale funnel` puntato qui
+    // arriverebbe da loopback col nome giusto del PC.
+    for (const [nome, valore] of [['X-Forwarded-For', '203.0.113.7'], ['X-Forwarded-Host', NOME], ['Forwarded', 'for=203.0.113.7'], ['X-Real-IP', '127.0.0.1'], ['Tailscale-User-Login', 'someone@example.com'], ['Tailscale-Funnel-Request', '?1']]) {
+      await t(`loopback + Host buono + ${nome} → 403 (inoltrata)`, async () =>
+        assert.strictEqual((await chiedi('/api/sessions', { Host: NOME + ':3170', [nome]: valore })).s, 403));
+    }
+    await t('inoltrata → anche l\'upgrade WS è chiuso, e /api/login non dà il gettone', async () => {
+      const r = await chiedi('/ws', { ...WS, 'X-Forwarded-For': '203.0.113.7' });
+      assert.notStrictEqual(r.s, 101); assert.strictEqual(upgradeVisti[upgradeVisti.length - 1], 'chiuso');
+      assert.strictEqual(muro.richiestaAmmessa({ socket: { remoteAddress: '127.0.0.1', localAddress: '127.0.0.1' }, headers: { host: '127.0.0.1:3170', 'x-forwarded-proto': 'https' } }), false);
+    });
+    finto = { r: '::ffff:100.101.102.2', l: '::ffff:100.101.102.1' };
+    await t('da Tailscale con X-Forwarded-For → 403 lo stesso', async () =>
+      assert.strictEqual((await chiedi('/', { Host: NOME + ':3170', 'X-Forwarded-For': '127.0.0.1' })).s, 403));
+    finto = null;
+    await t('soloOrigineAmmessa (rotte senza gettone): Origin di un altro sito → 403; assente o ammessa → avanti', () => {
+      assert.strictEqual(typeof muro.soloOrigineAmmessa, 'function');
+      const giro = (origin) => {
+        let esito = null;
+        muro.soloOrigineAmmessa({ url: '/x', socket: { remoteAddress: '127.0.0.1' }, headers: origin ? { origin } : {} }, { setHeader() {}, end() { esito = this.statusCode; } }, () => { esito = 'avanti'; });
+        return esito;
+      };
+      assert.strictEqual(giro('http://evil.example'), 403);
+      assert.strictEqual(giro('null'), 403);
+      assert.strictEqual(giro(), 'avanti');
+      assert.strictEqual(giro('http://127.0.0.1:3170'), 'avanti');
+    });
     await new Promise((r) => srv.close(r));
   }
 
-  console.log('\nB1) il nome corto del PC nel tailnet');
+  console.log('\nB0) nessun indirizzo scritto a mano: il muro sa solo ciò che dice tailscale');
   {
-    const { leggiTailscale } = mod;
+    await t('tailscale muto → elenco vuoto', () => {
+      assert.deepStrictEqual(leggiTailscale(() => { throw new Error('muto'); }), { ip: [], nomi: [] });
+      assert.deepStrictEqual(leggiTailscale(() => '{}'), { ip: [], nomi: [] });
+      assert.strictEqual(mod.TAILSCALE_FISSO, undefined, 'la lista fissa è tornata');
+    });
+    await t('muro senza dati (creaMuro({})): il PC stesso passa, Tailscale e LAN no', () => {
+      const muro = creaMuro({ log: () => {} });
+      const req = (r, l, host) => ({ url: '/', socket: { remoteAddress: r, localAddress: l }, headers: { host } });
+      assert.strictEqual(muro.richiestaAmmessa(req('127.0.0.1', '127.0.0.1', 'localhost:3170')), true);
+      assert.strictEqual(muro.richiestaAmmessa(req('::1', '::1', '[::1]:3170')), true);
+      assert.strictEqual(muro.richiestaAmmessa(req('100.101.102.2', '100.101.102.1', '100.101.102.1:3170')), false);
+      assert.strictEqual(muro.richiestaAmmessa(req('127.0.0.1', '127.0.0.1', 'my-pc.tail0.ts.net:3170')), false);
+      assert.strictEqual(muro.richiestaAmmessa(req('192.168.0.10', '192.168.0.32', 'localhost:3170')), false);
+    });
+    await t('nessun indirizzo Tailscale né nome .ts.net nel codice del muro', () => {
+      const src = fs.readFileSync(path.join(ROOT, 'server', 'solo-tailnet.js'), 'utf8').replace(/\/\/.*$/gm, '');
+      assert.ok(!/['"`]100\.\d+\.\d+\.\d+['"`]|['"`]fd7a:[0-9a-f:]+['"`]|\.ts\.net/.test(src));
+    });
+  }
+
+  console.log('\nB1) il nome corto del PC nel tailnet (24/12/2026 #mp7v, regola 4 di /hack)');
+  {
     const { buildAllowedOrigins } = require(path.join(ROOT, 'server', 'cors-origins.js'));
     // Il PC di un estraneo: il sistema lo chiama «My PC», il tailnet «my-pc».
     const IP = '100.101.102.103';
     const ts = leggiTailscale(() => JSON.stringify({ Self: { TailscaleIPs: [IP], HostName: 'My PC', DNSName: 'my-pc.tail0.ts.net.' } }));
     const origini = buildAllowedOrigins(3170, {}, [...ts.ip, ...ts.nomi]);
     const muro = creaMuro({ tailscale: ts, origini, log: () => {} });
-    const req = (host, origin) => ({ url: '/', socket: { remoteAddress: '100.70.80.90', localAddress: IP }, headers: { host, ...(origin ? { origin } : {}) } });
+    const req = (host, origin) => ({ url: '/', socket: { remoteAddress: '100.101.102.2', localAddress: IP }, headers: { host, ...(origin ? { origin } : {}) } });
     await t('Host «my-pc:3170» (prima etichetta del nome DNS) → passa, con la sua origine esatta', () => {
       assert.ok(ts.nomi.includes('my-pc'), 'il nome corto non è nell\'elenco: ' + ts.nomi.join(','));
       assert.strictEqual(muro.richiestaAmmessa(req('my-pc:3170', 'http://my-pc:3170')), true);
@@ -180,21 +231,123 @@ const RIFIUTATI = ['192.168.1.10', '::ffff:192.168.1.10', '10.0.0.2', '100.63.25
       assert.strictEqual(muro.richiestaAmmessa(req('my-pc:3170', 'http://my-pc.evil.example:3170')), false);
     });
     await t('il nome corto non apre la porta a chi non arriva da Tailscale', () => {
-      const lan = { url: '/', socket: { remoteAddress: '192.168.1.50', localAddress: '192.168.1.10' }, headers: { host: 'my-pc:3170' } };
+      const lan = { url: '/', socket: { remoteAddress: '192.168.0.50', localAddress: '192.168.0.10' }, headers: { host: 'my-pc:3170' } };
       assert.strictEqual(muro.richiestaAmmessa(lan), false);
+    });
+  }
+
+  console.log('\nB2) tailscale muto all\'avvio, sveglio dopo');
+  {
+    const { buildAllowedOrigins } = require(path.join(ROOT, 'server', 'cors-origins.js'));
+    // Il muro non sa niente del PC finché tailscale non parla.
+    const IP = '100.101.102.3', IP6 = 'fd7a:115c:a1e0::aa:1', NOME = 'pc-finto.tail0.ts.net';
+    const SVEGLIO = JSON.stringify({ Self: { TailscaleIPs: [IP, IP6], HostName: 'PC-Finto', DNSName: NOME + '.' } });
+    const TEL = '::ffff:100.101.102.2';
+    const banco = (risposta) => {
+      const b = { risposta, chiamate: 0, adesso: 1e12, righe: [] };
+      const esegui = () => { b.chiamate++; if (b.risposta instanceof Error) throw b.risposta; return b.risposta; };
+      const ts = leggiTailscale(esegui);
+      const origini = buildAllowedOrigins(3170, {}, [...ts.ip, ...ts.nomi]);
+      b.muro = creaMuro({
+        tailscale: ts, origini, log: (r) => b.righe.push(r), ora: () => b.adesso, frenoMs: 10000,
+        rileggi: () => leggiTailscale(esegui),
+        alNuovo: (nuovo) => { for (const o of buildAllowedOrigins(3170, {}, [...nuovo.ip, ...nuovo.nomi])) origini.add(o); },
+      });
+      b.chiamate = 0; // da qui si contano solo le riletture
+      const req = (r, l, host, origin) => ({ url: '/', socket: { remoteAddress: r, localAddress: l }, headers: { host, ...(origin ? { origin } : {}) } });
+      b.http = (...a) => {
+        let esito = null;
+        b.muro.http(req(...a), { setHeader() {}, end() { esito = this.statusCode; } }, () => { esito = 200; });
+        return esito;
+      };
+      b.ws = (...a) => {
+        let distrutto = false;
+        const passa = b.muro.upgrade(req(...a), { remoteAddress: a[0], destroy() { distrutto = true; } });
+        assert.strictEqual(distrutto, !passa, 'socket distrutto = rifiutato');
+        return passa;
+      };
+      b.login = (...a) => b.muro.richiestaAmmessa(req(...a));
+      return b;
+    };
+    const L = '::ffff:' + IP, H = IP + ':3170';
+
+    for (const [come, muto] of [['errore', new Error('muto')], ['Self senza indirizzi', '{"Self":{"TailscaleIPs":null}}']]) {
+      await t(`rete giù (${come}) → 403; rete su, passato il freno → HTTP 200`, () => {
+        const b = banco(muto);
+        assert.strictEqual(b.http(TEL, L, H), 403);
+        b.risposta = SVEGLIO; b.adesso += 10001;
+        assert.strictEqual(b.http(TEL, L, H), 200);
+        assert.strictEqual(b.http('fd7a:115c:a1e0::1', IP6, `[${IP6}]:3170`), 200);
+        assert.strictEqual(b.chiamate, 2, 'imparato, non si rilegge più');
+      });
+    }
+    await t('guarisce anche se bussa per primo l\'upgrade WS, con l\'Origin della pagina', () => {
+      const b = banco(new Error('muto'));
+      assert.strictEqual(b.ws(TEL, L, H, `http://${H}`), false);
+      b.risposta = SVEGLIO; b.adesso += 10001;
+      assert.strictEqual(b.ws(TEL, L, H, `http://${H}`), true);
+      assert.strictEqual(b.ws(TEL, L, NOME + ':3170', `http://${NOME}:3170`), true, 'Origin col nome');
+      assert.strictEqual(b.ws(TEL, L, H, 'http://evil.example'), false, 'Origin cattiva passa');
+    });
+    await t('guarisce anche richiestaAmmessa (/api/login)', () => {
+      const b = banco(new Error('muto'));
+      assert.strictEqual(b.login(TEL, L, H, `http://${H}`), false);
+      b.risposta = SVEGLIO; b.adesso += 10001;
+      assert.strictEqual(b.login(TEL, L, H, `http://${H}`), true);
+    });
+    await t('dentro il freno non si rilegge: 50 richieste = 1 lettura, poi 1 per finestra', () => {
+      const b = banco(new Error('muto'));
+      for (let i = 0; i < 50; i++) assert.strictEqual(b.http(TEL, L, H), 403);
+      assert.strictEqual(b.chiamate, 1);
+      b.risposta = SVEGLIO; b.adesso += 9999;
+      assert.strictEqual(b.http(TEL, L, H), 403); assert.strictEqual(b.chiamate, 1);
+      b.adesso += 1;
+      assert.strictEqual(b.http(TEL, L, H), 200); assert.strictEqual(b.chiamate, 2);
+    });
+    await t('l\'orologio che salta indietro (NTP all\'avvio) non incolla il freno', () => {
+      const b = banco(new Error('muto'));
+      b.http(TEL, L, H);
+      b.risposta = SVEGLIO; b.adesso -= 3600e3;
+      assert.strictEqual(b.http(TEL, L, H), 200);
+    });
+    await t('raffica dal Wi-Fi (100.x e LAN, locale 192.168.0.32): sempre 403, nessuna lettura', () => {
+      const b = banco(SVEGLIO);
+      for (let i = 0; i < 100; i++) {
+        b.adesso += 1000;
+        for (const r of [TEL, '192.168.0.10', '127.0.0.1']) {
+          assert.strictEqual(b.http(r, '192.168.0.32', H), 403, r);
+          assert.strictEqual(b.ws(r, '192.168.0.32', H), false, r);
+        }
+      }
+      assert.strictEqual(b.chiamate, 0);
+    });
+    await t('un locale 100.x che tailscale NON dichiara suo → 403, 1 lettura per finestra', () => {
+      const b = banco(SVEGLIO);
+      for (let i = 0; i < 100; i++) { b.adesso += 1000; assert.strictEqual(b.http(TEL, '100.64.0.9', H), 403); }
+      assert.strictEqual(b.chiamate, 10);
+    });
+    await t('l\'Host col nome del PC imparato dopo passa; evil.example mai', () => {
+      const b = banco(JSON.stringify({ Self: { TailscaleIPs: [IP] } })); // indirizzo sì, nome non ancora
+      assert.strictEqual(b.http(TEL, L, H), 200);
+      assert.strictEqual(b.http(TEL, L, NOME + ':3170'), 403);
+      b.risposta = SVEGLIO; b.adesso += 10001;
+      assert.strictEqual(b.http(TEL, L, NOME + ':3170'), 200);
+      assert.strictEqual(b.http(TEL, L, 'pc-finto'), 200);
+      b.adesso += 10001;
+      assert.strictEqual(b.http(TEL, L, 'evil.example'), 403);
     });
   }
 
   await t('l\'origine dell\'app Android è in ALLOWED_ORIGINS (con i nomi Tailscale)', () => {
     const { buildAllowedOrigins } = require(path.join(ROOT, 'server', 'cors-origins.js'));
-    const set = buildAllowedOrigins(3170, {}, ['my-pc.example.ts.net', 'fd7a:115c:a1e0::1234:5678']);
-    assert.ok(set.has('http://my-pc.example.ts.net:3170'));
-    assert.ok(set.has('http://[fd7a:115c:a1e0::1234:5678]:3170'));
+    const set = buildAllowedOrigins(3170, {}, ['my-pc.tail0.ts.net', 'fd7a:115c:a1e0::aa:2']);
+    assert.ok(set.has('http://my-pc.tail0.ts.net:3170'));
+    assert.ok(set.has('http://[fd7a:115c:a1e0::aa:2]:3170'));
     assert.ok(set.has('capacitor://localhost') && set.has('https://localhost'));
   });
 
   console.log('\nC) il cablaggio in server/index.js');
-  const idx = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
+  const idx = require('./fixtures/server-testo').serverTesto();
   await t('il muro è il PRIMO app.use, subito dopo express()', () => {
     const dopo = idx.slice(idx.indexOf('const app = express();'));
     const primo = dopo.match(/app\.use\(([^)]*)\)/);
@@ -203,7 +356,10 @@ const RIFIUTATI = ['192.168.1.10', '::ffff:192.168.1.10', '10.0.0.2', '100.63.25
   await t('il muro riceve i dati Tailscale del PC e ALLOWED_ORIGINS coi nomi Tailscale', () => {
     assert.ok(/const TAILSCALE_PC = leggiTailscale\(\);/.test(idx));
     assert.ok(/buildAllowedOrigins\(PORT, undefined, \[\.\.\.TAILSCALE_PC\.ip, \.\.\.TAILSCALE_PC\.nomi\]\)/.test(idx));
-    assert.ok(/creaMuro\(\{ tailscale: TAILSCALE_PC, origini: ALLOWED_ORIGINS \}\)/.test(idx));
+    const m = idx.match(/const muro = creaMuro\(\{([\s\S]*?)\n\}\);/);
+    assert.ok(m, 'creaMuro non trovato');
+    assert.ok(/tailscale: TAILSCALE_PC, origini: ALLOWED_ORIGINS, rileggi: leggiTailscale,/.test(m[1]), 'il muro non rilegge tailscale dopo l\'avvio');
+    assert.ok(/alNuovo: .*buildAllowedOrigins\(PORT, undefined, \[\.\.\.ts\.ip, \.\.\.ts\.nomi\]\).*ALLOWED_ORIGINS\.add\(/.test(m[1]), 'le origini non imparano');
   });
   await t('l\'upgrade WS chiama il muro per primo', () => {
     const m = idx.match(/server\.on\('upgrade', \(req, socket, head\) => \{([\s\S]*?)\n\}\);/);
@@ -217,28 +373,32 @@ const RIFIUTATI = ['192.168.1.10', '::ffff:192.168.1.10', '10.0.0.2', '100.63.25
     assert.ok(!/scryptSync|req\.body\.password|Wrong password/.test(m[1]), 'la rotta confronta ancora una password');
     assert.ok(/muro\.richiestaAmmessa\(req\)/.test(m[1]));
   });
-  await t('nessuna X-Forwarded nel muro, nessun trust proxy', () => {
+  await t('nessun trust proxy, e il muro non legge mai il VALORE di un\'intestazione d\'inoltro', () => {
     const muroSrc = fs.readFileSync(path.join(ROOT, 'server', 'solo-tailnet.js'), 'utf8').replace(/\/\/.*$/gm, '');
-    assert.ok(!/x-forwarded|x-real-ip/i.test(muroSrc));
-    assert.ok(!/trust proxy/.test(idx));
+    assert.ok(!/headers\s*(\.|\[\s*['"])\s*(x-forwarded|x-real-ip|forwarded|tailscale)/i.test(muroSrc));
+    assert.ok(!/trust proxy/.test(idx) && !/req\.ip\b/.test(muroSrc));
+  });
+  await t('la consegna senza gettone passa prima da soloOrigineAmmessa', () => {
+    assert.ok(/app\.post\('\/api\/deploy', muro\.soloOrigineAmmessa, deployHandler\.deployRoute\);/.test(idx));
   });
 
   console.log('\nD) il server VERO (istanza usa-e-getta, mai la 3170)');
   const lan = Object.values(os.networkInterfaces()).flat()
     .filter((i) => i && i.family === 'IPv4' && !i.internal && !eAmmessoSicuro(i.address))
     .map((i) => i.address)[0];
-  // il nome Tailscale finto entra dalla porta prevista (MACHINE_TAILSCALE_NAMES): la prova non dipende dal PC
+  // Il nome Tailscale di QUESTO PC lo dice tailscale adesso (l'istanza lo chiede allo stesso modo).
+  const nomeVero = (typeof leggiTailscale === 'function' ? leggiTailscale().nomi : []).find((x) => x.endsWith('.ts.net')) || '';
   const corpo = `
-    export MACHINE_TAILSCALE_NAMES=my-pc.example.ts.net
     gate_istanza_accendi >/dev/null 2>&1 || { echo "ACCENSIONE-FALLITA"; tail -5 "$GATE_ISTANZA_LOG" 2>/dev/null; exit 1; }
     P="$GATE_ISTANZA_PORTA"
     RISP=$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$P/api/login")
     TOK=$(printf '%s' "$RISP" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{try{process.stdout.write(JSON.parse(s).token||"")}catch{}})')
     [ -n "$TOK" ] && echo "LOOP-GETTONE=si" || echo "LOOP-GETTONE=no"
     echo "LOOP-SESSIONI=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOK" "http://127.0.0.1:$P/api/sessions")"
+    echo "INOLTRATA=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 203.0.113.7' "http://127.0.0.1:$P/")"
     echo "EVIL-HOST=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$P/")"
     echo "EVIL-LOGIN=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'Origin: http://evil.example' -d '{}' "http://127.0.0.1:$P/api/login")"
-    echo "BUONA-LOGIN=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "Origin: http://my-pc.example.ts.net:$P" -d '{}' "http://127.0.0.1:$P/api/login")"
+    echo "BUONA-LOGIN=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "Origin: http://${nomeVero || 'manca.invalid'}:$P" -d '{}' "http://127.0.0.1:$P/api/login")"
     echo "EVIL-WS=$(curl -s -m 3 -o /dev/null -w '%{http_code}' -H 'Origin: http://evil.example' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://127.0.0.1:$P/ws?token=$TOK")"
     echo "BUONA-WS=$(curl -s -m 3 -o /dev/null -w '%{http_code}' -H "Origin: http://127.0.0.1:$P" -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://127.0.0.1:$P/ws?token=$TOK")"
     echo "LOOP-WS=$(curl -s -m 3 -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://127.0.0.1:$P/ws?token=$TOK")"
@@ -262,7 +422,9 @@ const RIFIUTATI = ['192.168.1.10', '::ffff:192.168.1.10', '10.0.0.2', '100.63.25
   await t('loopback: l\'upgrade WS passa il muro (101)', () => assert.strictEqual(val('LOOP-WS'), '101'));
   await t('B vero: Host «evil.example» da loopback → 403', () => assert.strictEqual(val('EVIL-HOST'), '403'));
   await t('B vero: /api/login con Origin «http://evil.example» → 403', () => assert.strictEqual(val('EVIL-LOGIN'), '403'));
-  await t('B vero: /api/login con l\'Origin dell\'app Android (nome Tailscale) → 200', () => assert.strictEqual(val('BUONA-LOGIN'), '200'));
+  await t('vero: una richiesta inoltrata da un proxy (X-Forwarded-For) da loopback → 403', () => assert.strictEqual(val('INOLTRATA'), '403'));
+  if (nomeVero) await t('B vero: /api/login con l\'Origin dell\'app Android (nome Tailscale) → 200', () => assert.strictEqual(val('BUONA-LOGIN'), '200'));
+  else console.log('  ⚠ SALTATA, tailscale non dice il nome di questo PC: «/api/login con l\'Origin del nome Tailscale → 200» (la copre B)');
   await t('B vero: WS con Origin «http://evil.example» → mai 101', () => assert.ok(val('EVIL-WS') !== '101' && val('EVIL-WS') !== null, 'EVIL-WS=' + val('EVIL-WS')));
   await t('B vero: WS con Origin della pagina (http://127.0.0.1:porta) → 101', () => assert.strictEqual(val('BUONA-WS'), '101'));
   if (!lan) {

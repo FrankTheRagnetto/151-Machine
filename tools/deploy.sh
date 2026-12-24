@@ -2,10 +2,10 @@
 # deploy.sh -- one-shot deploy of the 151 Machine on the PC, with verification.
 # Permanent replacement for the old multi-step /deploy ceremony.
 #
-# THE single deploy/restart flow: one command,
+# THE single deploy/restart flow (the owner, definitivo 2026-08-16): one command,
 # fresh code on the PC, restarted, dictation-guarded, health-checked.
 # Replaces bare `pm2 restart`.
-# [2026-10-12] Il Pi non riceve più la Machine:
+# [2026-10-12] Il Pi non riceve più la Machine (il proprietario: «directly remove it»):
 # niente più deploy-pi.sh, hash del Pi, attesa del Pi né --no-pi. Il telefono
 # parla solo col PC dalla 1.19. Storia: git log -- tools/deploy-pi.sh.
 #
@@ -24,7 +24,7 @@
 # Clients (phone + desktop) show the restart overlay during the bounce and
 # auto-reload on the new codeHash — no manual refresh ever.
 #
-# Exit non-zero on any failure. Does NOT auto-rollback.
+# Exit non-zero on any failure. Does NOT auto-rollback (the owner's call to revert).
 #
 # Flags:
 #   --hot         force hot reload (server.js changes need full — script
@@ -153,25 +153,39 @@ step "Detect changes"
 # If sentinel missing, fall back to last 2h. Always limited to tracked source
 # trees so we never pick up node_modules, *.bak, /tmp scratch, etc.
 SEARCH_DIRS=(server public plugins package.json ecosystem.linux.config.js)
-PRUNE='( -path */node_modules -o -path */.cache -o -path */__pycache__ -o -path */.venv -o -path */venv -o -path */.git -o -path server/logs -o -name *.bak -o -name *.bak.* -o -name *.bak-* -o -name *.tmp -o -name *.log -o -name sessions.json -o -name .usage-log.jsonl -o -name .state.json -o -name .csv-baseline.json -o -name .csv-decisions.json -o -name .sync-status.json -o -name .download.lock -o -name .storage-state.json -o -name .analisi.json -o -name .scorta-*.json -o -name .chain.json -o -name .download-result.json -o -name .offsite-copy.json -o -name .spotify-tokens.json -o -name .fetch.log -o -name .progress.json -o -name .download.log -o -name .download-status.json -o -name .last-deploy ) -prune'
+# Quoted ARRAY, never a string: the globs must reach find, never bash (unquoted,
+# bash expanded */node_modules against the repo root; a stray node_modules/
+# node_modules gave two matches, find died «paths must precede expression»
+# under 2>/dev/null → the 12/12 «Nothing changed» with new code on disk).
+PRUNE=( '('
+  -path '*/node_modules' -o -path '*/.cache' -o -path '*/__pycache__'
+  -o -path '*/.venv' -o -path '*/venv' -o -path '*/.git' -o -path 'server/logs'
+  -o -path 'public/_mockups'
+  -o -name '*.bak' -o -name '*.bak.*' -o -name '*.bak-*' -o -name '*.tmp' -o -name '*.log'
+  -o -name 'sessions.json' -o -name '.usage-log.jsonl' -o -name '.state.json'
+  -o -name '.csv-baseline.json' -o -name '.csv-decisions.json' -o -name '.sync-status.json'
+  -o -name '.download.lock' -o -name '.storage-state.json' -o -name '.analisi.json'
+  -o -name '.scorta-*.json' -o -name '.chain.json' -o -name '.download-result.json'
+  -o -name '.spotify-tokens.json' -o -name '.fetch.log'
+  -o -name '.progress.json' -o -name '.download.log' -o -name '.download-status.json'
+  -o -name '.last-deploy'
+  ')' -prune )
 
 # Source-only filter applied to the find output so a heap of synced .log files
 # never trip a "files changed" deploy. (Was mirrored by the Pi sync's exclusion
 # set until 2026-10-12, when the Pi sync was removed.)
 filter_source() {
-  grep -Ev '(^|/)(build-hash\.txt|sessions\.json|\.usage-log\.jsonl|\.state\.json|\.csv-baseline\.json|\.csv-decisions\.json|\.sync-status\.json|\.download\.lock|\.storage-state\.json|\.analisi\.json|\.scorta-.*\.json|\.chain\.json|\.download-result\.json|\.offsite-copy\.json|\.spotify-tokens\.json|\.fetch\.log|\.progress\.json|\.download(-status)?\.log|\.download-status\.json|.*\.bak([.-].*)?|.*\.log|.*\.tmp|.*~)$' \
+  grep -Ev '(^|/)(build-hash\.txt|sessions\.json|\.usage-log\.jsonl|\.state\.json|\.csv-baseline\.json|\.csv-decisions\.json|\.sync-status\.json|\.download\.lock|\.storage-state\.json|\.analisi\.json|\.scorta-.*\.json|\.chain\.json|\.download-result\.json|\.spotify-tokens\.json|\.fetch\.log|\.progress\.json|\.download(-status)?\.log|\.download-status\.json|.*\.bak([.-].*)?|.*\.log|.*\.tmp|.*~)$' \
    | grep -Ev '(^|/)(server/logs/|node_modules/|\.cache/)' \
    || true
 }
 
 if [ -f "$LAST_DEPLOY_FILE" ]; then
   info "Since: $(date -r "$LAST_DEPLOY_FILE" '+%Y-%m-%d %H:%M:%S')"
-  # shellcheck disable=SC2086
-  CHANGED=$(find "${SEARCH_DIRS[@]}" -type d $PRUNE -o -type f -newer "$LAST_DEPLOY_FILE" -print 2>/dev/null | filter_source | sort -u || true)
+  CHANGED=$(find "${SEARCH_DIRS[@]}" -type d "${PRUNE[@]}" -o -type f -newer "$LAST_DEPLOY_FILE" -print 2>/dev/null | filter_source | sort -u || true)
 else
   info "First run — using last 2h as fallback"
-  # shellcheck disable=SC2086
-  CHANGED=$(find "${SEARCH_DIRS[@]}" -type d $PRUNE -o -type f -mmin -120 -print 2>/dev/null | filter_source | sort -u || true)
+  CHANGED=$(find "${SEARCH_DIRS[@]}" -type d "${PRUNE[@]}" -o -type f -mmin -120 -print 2>/dev/null | filter_source | sort -u || true)
 fi
 
 if [ -z "$CHANGED" ]; then
@@ -183,6 +197,17 @@ if [ "$CHANGED_COUNT" -gt 0 ]; then
   info "Changed files ($CHANGED_COUNT):"
   printf "  %s\n" $CHANGED
 fi
+
+# [24/12/2026 #ggs8] The session-host keeps the CLIs alive across a reload, so this
+# script never touches it: it only says when the one running is older than the code.
+avviso_host() {
+  printf "%s\n" "$CHANGED" | grep -Eq '^server/(session-host/|session-host-key\.js$)' || return 0
+  warn "È cambiato anche il session-host (tiene vivi gli aiutanti): questa consegna NON lo riavvia, resta quello di prima."
+  local di; di=$(node "$REPO_DIR/server/proprietario.js" '{di}' 2>/dev/null) || di=
+  [ -n "$di" ] || di="dell'utente"
+  warn "Riavviare l'host TAGLIA gli aiutanti al lavoro: è un gesto a parte $di, quando nessuno lavora."
+}
+avviso_host
 
 # ── Zero-change guard: NEVER restart for nothing ────────────────────────────
 # A deploy that changes 0 files used to "deploy anyway" → a full restart that
@@ -198,7 +223,10 @@ fi
 # ── 2. Syntax check changed .js ─────────────────────────────────────────────
 if [ "$CHANGED_COUNT" -gt 0 ]; then
   step "Syntax check"
-  JS_FILES=$(printf "%s\n" "$CHANGED" | grep '\.js$' || true)
+  # #98fa: a client part (plugins/<id>/client/NN-*.js) is a slice of one IIFE,
+  # not a whole file: check its product plugins/<id>/client.js instead.
+  JS_FILES=$(printf "%s\n" "$CHANGED" | grep '\.js$' \
+    | sed -E 's#^(plugins/[^/]+)/client/[0-9]{2}-[^/]+\.js$#\1/client.js#' | sort -u || true)
   if [ -n "$JS_FILES" ]; then
     while IFS= read -r f; do
       if ! node -c "$f" 2>&1; then
@@ -261,7 +289,6 @@ CODE_HASH=$(find server public/js public/css plugins -type f \
     ! -name '.sync-status.json' ! -name '.download.lock' \
     ! -name '.spotify-tokens.json' ! -name '.chain.json' \
     ! -name '.download-result.json' ! -name '.analisi.json' \
-    ! -name '.offsite-copy.json' \
     ! -name '.scorta-*.json' \
     -print0 2>/dev/null | LC_ALL=C sort -z | xargs -0 sha256sum 2>/dev/null \
     | sha256sum | cut -c1-12)
@@ -316,7 +343,7 @@ readiness_of() {
   # unreachable, malformed JSON, unexpected shape — counts as ready. The guard
   # must NEVER wedge a deploy on infrastructure noise.
   #
-  # Round #2 root cause (2026-08-16): the earlier version used
+  # Director #2 root cause (2026-08-16): the earlier version used
   #   out=$(curl -fsS … | python3 -c '… fallback print("ready") …') || out="ready"
   # Under `set -o pipefail`, curl -f made the pipeline fail on any non-2xx, so
   # BOTH python's fallback print AND the `|| out=ready` fired. python's stdout
@@ -376,26 +403,30 @@ ok "Nessuna registrazione in corso — via libera"
 # ── 5. POST /api/deploy ─────────────────────────────────────────────────────
 step "PC deploy"
 
-FILES_JSON=$(printf "%s\n" $CHANGED | python3 -c "
-import sys,json
-lines=[l.strip() for l in sys.stdin if l.strip()]
-print(json.dumps(lines))")
-
-PAYLOAD=$(FORCE_FLAG=$($FORCE && echo true || echo false) python3 -c "
+# [20/12/2026 #ca5r] La lista dei file entra da stdin e il corpo esce in un
+# file: mai in argv. Alle 19:38 2.561 anteprime nuove (public/_mockups, ora
+# potate sopra) dentro `python3 -c` superavano il tetto del kernel per un
+# argomento (128 KB): «Argument list too long», exit 126, ricarica del proprietario
+# morta prima di partire. "$CHANGED" quotato: un nome con spazi resta intero.
+PAYLOAD_FILE=$(mktemp "${TMPDIR:-/tmp}/deploy-payload.XXXXXX")
+trap 'rm -f "$PAYLOAD_FILE"' EXIT
+printf "%s\n" "$CHANGED" | DEPLOY_MODE="$MODE" DEPLOY_COUNT="$CHANGED_COUNT" \
+  FORCE_FLAG=$($FORCE && echo true || echo false) python3 -c "
 import json,sys,os
+files=[l.strip() for l in sys.stdin if l.strip()]
 print(json.dumps({
-  'mode': '$MODE',
+  'mode': os.environ['DEPLOY_MODE'],
   'session_id': '',
-  'commit_msg': 'deploy.sh — $CHANGED_COUNT file(s)',
-  'files_changed': json.loads('''$FILES_JSON'''),
+  'commit_msg': 'deploy.sh — %s file(s)' % os.environ['DEPLOY_COUNT'],
+  'files_changed': files,
   'force': os.environ.get('FORCE_FLAG') == 'true',
-}))")
+}))" > "$PAYLOAD_FILE"
 
 deploy_once() {
   curl -fsS -X POST "$PC_URL/api/deploy" \
     -H 'Content-Type: application/json' \
     -H 'x-caller: deploy-sh' \
-    -d "$PAYLOAD" 2>&1 || true
+    --data-binary @"$PAYLOAD_FILE" 2>&1 || true
 }
 
 RESP=$(deploy_once)
@@ -435,7 +466,7 @@ fi
 ok "PC /api/health: ok"
 
 # ── 7. [2026-10-12] Il passo «Pi sync» (deploy-pi.sh + attesa dell'hash del Pi)
-# non c'è più: la Machine non vive più sul Pi.
+# non c'è più: la Machine non vive più sul Pi (il proprietario, 12/10).
 
 # ── 7.4 Code equality gate ──────────────────────────────────────────────────
 # Everything above only proves the daemon RESTARTED (/api/build-hash is a
@@ -476,8 +507,8 @@ fi
 touch "$LAST_DEPLOY_FILE"
 
 # ── 8.5 [2026-10-12] Il passo che rimetteva in ordine le copie locali dei
-# portali esterni (5001-5003) non c'è più: la Machine non entra più nei portali
-#. Le copie, se restano sotto pm2, sono una scelta.
+# portali della scuola (5001-5003) non c'è più: la Machine non entra più nei portali
+# (il proprietario, 12/10). Le copie, se restano sotto pm2, sono una scelta del proprietario.
 
 # ── 9. Summary ──────────────────────────────────────────────────────────────
 END=$(date +%s)
@@ -491,6 +522,7 @@ printf "  Files:   %d changed\n" "$CHANGED_COUNT"
 printf "  Mode:    %s\n" "$MODE"
 printf "  PC:      %s → ${GRN}%s${NC}\n" "$PC_HASH_PRE" "$PC_HASH_POST"
 printf "  Elapsed: %ds\n" "$ELAPSED"
+avviso_host
 echo
 
 # ── 10. Observatory stamp ────────────────────────────────────────────────────

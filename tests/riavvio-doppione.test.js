@@ -1,5 +1,5 @@
 'use strict';
-// [12/11/2026 ] «Doppione dopo un riavvio» (giro ). Il fatto, pm2-out 10/11: sessione bc99ff5d a turno in corso,
+// [12/11/2026 #r3dp] «Doppione dopo un riavvio» (giro #y7yy). Il fatto, pm2-out 10/11: sessione bc99ff5d a turno in corso,
 // 20:25:50 un messaggio del proprietario «1 in coda» (aiutanti vivi), 21:09:20 riavvio (deploy), 21:09:26 il boot riprende il
 // turno rimandando NUDO l'ultimo messaggio del proprietario — già nella conversazione del modello: un doppione — e il messaggio
 // in coda, che stava solo in memoria, non parte mai.
@@ -25,6 +25,7 @@ try {
     const r = f('ciao, guarda il manga');
     check(r !== 'ciao, guarda il manga' && r.endsWith('\n\nciao, guarda il manga') && /SAME message/.test(r) && /not a repeat/.test(r), 'A il testo del proprietario intero, con la riga «stesso messaggio» davanti');
     check(f(r) === r, 'A due volte non si raddoppia');
+    check(/SendMessage/.test(r) && /never launch it again from zero/.test(r), 'A gli aiutanti tagliati si riprendono, non si rilanciano (#ggs8)');
   }
   // B
   const store = path.join(tmp, 'sessions.json');
@@ -44,9 +45,10 @@ try {
   if (typeof m3.load === 'function' && !m3.sessions.size) m3.load();
   check(m3.hasWaitingMessages(s.id), 'B sopravvive anche a un secondo riavvio se non è ancora partita');
   // C
-  const ix = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.js'), 'utf8');
+  const ix = require('./fixtures/server-testo').serverTesto();
   const usi = (ix.match(/manager\.sendMessage\(id, SessionManager\.ripresaDopoRiavvio\(text\), attachments, \{ skipUserAppend: true \}\)/g) || []).length;
-  check(usi === 2, 'C le due strade della ripresa mandano la riga, senza una seconda bolla (' + usi + ' su 2)');
+  const strade = (ix.match(/^\s+riparti\(ctx, id, text, attachments\);$/gm) || []).length; // #ggs8: un invio solo, dentro `riparti`
+  check(usi === 1 && strade === 2, 'C le due strade della ripresa mandano la riga, senza una seconda bolla (' + strade + ' su 2, invii ' + usi + ')');
   check(!/Pop user message — sendMessage will re-add it/.test(ix) && !/manager\.sendMessage\(id, text, attachments\)/.test(ix), 'C il messaggio del proprietario non si toglie più per rimandarlo nudo');
   check(/manager\.hasWaitingMessages\(sid\)\) manager\.deliverWaiting\(sid\)/.test(ix), 'C al boot le sessioni ferme fanno partire la loro coda');
 } finally {

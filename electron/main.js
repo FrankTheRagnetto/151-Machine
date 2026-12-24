@@ -85,41 +85,66 @@ async function waitForHealth(maxMs = 20000) {
 }
 
 let win;
-let mode = 'attached';   // 'attached' (PM2 was up) | 'booted' (we started it)
 
 async function ensureServer() {
-  if (await probeHealth()) { mode = 'attached'; return; }
+  if (await probeHealth()) return;   // PM2 è su: ci si attacca
   // Port is free -> boot the real server in-process, exactly like `node server/index.js`.
   process.env.PORT = String(PORT);
   require(path.join(REPO, 'server', 'index.js'));
-  mode = 'booted';
   await waitForHealth();
 }
 
+// The owner token reaches the preload over IPC, never on a command line:
+// renderer argv is readable by any process on the box (`ps`), the IPC reply
+// is not. Only our own window's preload, on our own origin, gets it.
+let ownerToken = null;
+ipcMain.on('owner-token', (e) => {
+  const ok = win && e.sender === win.webContents
+    && (() => { try { return new URL(e.senderFrame.url).origin === BASE_URL; } catch { return false; } })();
+  e.returnValue = ok ? ownerToken : null;
+});
+
+// Only web and mail links go to the OS; file:, smb:, custom schemes never do.
+const openOutside = (u) => { if (/^(https?|mailto):/i.test(String(u))) shell.openExternal(u); };
+
 function createWindow() {
-  const token = mintOwnerToken();
+  ownerToken = mintOwnerToken();
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 900, minHeight: 600,
     backgroundColor: '#0e1116',
     title: 'The 151 Machine',
-    icon: path.join(REPO, 'public', 'icon-512.png'),
+    icon: path.join(__dirname, 'icona.png'), // icona della famiglia (151-art/design/icone/machine.svg)
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      // Explicit, not left to Electron defaults: the page gets no Node, runs
+      // sandboxed, isolated from the preload, with same-origin rules on.
       contextIsolation: true,
-      additionalArguments: token ? [`--owner-token=${token}`] : [],
+      sandbox: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      // #68a2 (the owner 06/12: «everything is a little small… hard to read»):
+      // tutta la pagina 1,2x, come il Ctrl+ di un browser. Caratteri, icone,
+      // barre e bottoni crescono insieme (il CSS della pagina, public/css/*, ha 173 misure in px: un
+      // ritocco a mano ne lascerebbe di piccole). Solo l'app del PC: il
+      // telefono e il browser non passano di qui.
+      zoomFactor: 1.2,
     },
   });
   win.removeMenu();
+  // #68a2: si apre a tutto schermo, così le due barre laterali stanno aperte
+  // insieme (sotto 1200px CSS, cioè finestra < 1440 px a zoom 1,2, la barra
+  // dei plugin torna a scorrimento come sul telefono).
+  win.maximize();
 
   // Keep the app window ON the Machine. External links (anything not our local
   // server) open in the system browser, not inside the app.
   const isLocal = (u) => { try { return new URL(u).origin === BASE_URL; } catch { return false; } };
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (!isLocal(url)) { shell.openExternal(url); return { action: 'deny' }; }
+    if (!isLocal(url)) { openOutside(url); return { action: 'deny' }; }
     return { action: 'allow' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    if (!isLocal(url)) { e.preventDefault(); shell.openExternal(url); }
+    if (!isLocal(url)) { e.preventDefault(); openOutside(url); }
   });
 
   win.loadURL(BASE_URL);

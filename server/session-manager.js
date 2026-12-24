@@ -1,181 +1,18 @@
+// sessioni · nascita e morte delle sessioni: la classe SessionManager (creare, flotta, chiudere, flusso, stop, fine turno, modello, lettura)
+// Le altre parti della classe stanno nella stessa sezione: session-manager-cestino.js, -invio.js, -disco.js
+// (metodi attaccati al prototipo qui sotto) e session-manager-comune.js (costanti e aiuti condivisi).
 const { randomUUID } = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const transcribe = require('./transcribe');
 const { logEvent } = require('./event-log');
-
-// --- Trash (deleted-session recycle bin) ------------------------------------
-// When the owner deletes a chat we don't drop it on the floor — we snapshot it to a
-// trash directory FIRST (full JSON for revival + a readable .txt transcript for
-// "what happened?" browsing). Lives on the box that owns the sessions (the PC,
-// single source of truth); the Pi proxies /api/trash to it. No auto-purge —
-// trash doubles as long-term history until the owner empties it himself.
-const TRASH_DIR = process.env.SESSION_TRASH_DIR
-  || path.join(os.homedir(), '.151machine', 'trash');
-
-// Fleet action log (office model) — the single append-only log special agents read
-// to catch up on each other's actions. We record a session CLOSE here. Path only;
-// the actual call is fire-and-forget so logging can never break session teardown.
-const FLEET_LOG_PY = path.join(os.homedir(), '.151machine', 'fleet', 'fleet-log.py');
-
-// Fleet numbering (FLIP 2026-07-20): per-type counters are INCREMENTED at spawn
-// and NEVER touched at deletion — a monotonic ticket, unique per session. CLAIM_PY
-// (`claim.py <Type>`) is called ONCE per fleet session, the instant its type is
-// known (team color at creation, or first user turn), to mint that number. The
-// number is then STAMPED onto the session (agentType/agentNumber) and persisted,
-// so the UI reads it off the session object with no counter race.
-const CLAIM_PY = path.join(os.homedir(), '.151machine', 'fleet', 'claim.py');
-
-// Fleet team-color → claim.py Type. The client PATCHes the team color right after
-// createSession (setTeam), so this maps that color to the fleet Type and lets us
-// mint the number at creation, before the first message is even sent.
-// I tipi non sono scritti qui: sono i «super» del file delle squadre
-// (server/squadre.js). Senza file nessuna sessione è numerata.
-const squadre = require('./squadre');
-function _fleetTeamType() { return squadre.tipiFleet(); }
-
-// Fleet-hooks audit log (P4 2026-07-20): the two fire-and-forget spawns below
-// (close-log + Raccoon autopsy) used to run stdio:'ignore', so a hook that failed
-// to spawn or exited non-zero left NO trace — invisible debt. We now route each
-// hook's stdout+stderr to this append-only log AND attach 'error'/'exit' listeners
-// that record spawn failures and non-zero exits. Still fully best-effort: opening
-// the fd, the spawn, and the listeners are all wrapped so teardown never throws.
-const FLEET_HOOKS_LOG = path.join(os.homedir(), '.151machine', 'fleet', 'fleet-hooks.log');
-
-// Fire a detached background hook (python3) whose success/failure is auditable.
-// - stdout+stderr → FLEET_HOOKS_LOG (append) when the fd opens, else 'ignore'.
-// - 'error'  → spawn itself failed (e.g. python3 missing): logged, never thrown.
-// - 'exit'   → non-zero code / signal: logged. Zero exits stay silent.
-// Detached + unref'd so it outlives teardown; the whole thing is caller-wrapped
-// in try/catch too, so a logging failure can NEVER block or throw into teardown.
-function _spawnHook(label, args) {
-  let fd = 'ignore';
-  try { fd = fs.openSync(FLEET_HOOKS_LOG, 'a'); } catch (_) { fd = 'ignore'; }
-  const stamp = () => new Date().toISOString();
-  const note = (msg) => {
-    try { fs.appendFileSync(FLEET_HOOKS_LOG, `[${stamp()}] ${label}: ${msg}\n`); } catch (_) {}
-  };
-  const child = spawn('python3', args,
-    { stdio: ['ignore', fd, fd], detached: true });
-  child.on('error', (e) => note(`spawn error — ${e.message}`));
-  child.on('exit', (code, signal) => {
-    if (signal) note(`killed by signal ${signal}`);
-    else if (code) note(`exited non-zero (${code})`);
-  });
-  child.unref();
-  // The parent can close its copy of the fd; the child keeps its own.
-  if (typeof fd === 'number') { try { fs.closeSync(fd); } catch (_) {} }
-}
-
-// Map a session's opening slash-command to its fleet TYPE (claim.py arg), or
-// null if it isn't a fleet session. Real signal: scan history for the FIRST
-// user message whose text starts with the skill command (same signal the UI's
-// detectAgentSession uses). I comandi sono «/<chiave>» di ogni super del file
-// delle squadre.
-function _fleetCmdType() {
-  return Object.entries(_fleetTeamType()).map(([k, tipo]) => ['/' + k, tipo]);
-}
-function detectFleetType(session) {
-  const hist = (session && Array.isArray(session.history)) ? session.history : [];
-  for (const e of hist) {
-    if (e && e.role === 'user' && typeof e.content === 'string') {
-      const t = e.content.trim();
-      for (const pair of _fleetCmdType()) {
-        if (t.indexOf(pair[0]) === 0) return pair[1];
-      }
-    }
-  }
-  return null;
-}
-
-// Phase 2 flag: route CLI spawns through the session-host daemon instead of
-// forking them as children of this process. OFF by default — old path is
-// unchanged. Flipping ON without the daemon running causes sendMessage() to
-// throw (by design — we don't silently fall back to local spawn).
-const USE_SESSION_HOST = process.env.USE_SESSION_HOST === '1';
-// SESSION ENGINE REBUILD (step 2) flag: route message turns through the Claude
-// Agent SDK engine (server/sdk-engine.js) instead of spawning the `claude -p`
-// CLI. OFF by default — the legacy engine is fully intact and instantly
-// restored by clearing this env var. Mirrors USE_SESSION_HOST.
-const USE_SDK_ENGINE = process.env.USE_SDK_ENGINE === '1';
-// Lazy-load the client so the module has zero side effect when the flag is off.
-let sessionHostClient = null;
-function getSessionHostClient() {
-  if (!sessionHostClient) {
-    sessionHostClient = require('./session-host-client').getClient();
-  }
-  return sessionHostClient;
-}
-
-// Resolve claude binary — Node spawn can't find it via bash PATH
-const CLAUDE_BIN = path.join(process.env.HOME, '.local', 'bin', 'claude');
-
-const MAX_HISTORY_PER_SESSION = 200;
-
-// --- Atomic writes (durability, audit 2026-07 S1.1) --------------------------
-// Direct fs.writeFile*(target) can leave a truncated/corrupt file if the
-// process dies mid-write. Pattern copied from restart-intent.js: write to a
-// .tmp sibling, then rename() — rename is atomic on the same filesystem, so
-// the target is always either the old or the new complete content.
-//
-// [2026-08-21] PRIVATE TEMP PER WRITE. The temp name used to be the single fixed
-// `<target>.tmp`, SHARED by every writer. Two overlapping saves (the debounced
-// async save() and a saveSync() on shutdown/interrupt, or two async saves whose
-// write→rename windows overlap) therefore aimed at the SAME temp file: writer A
-// renamed it onto the target, and writer B's rename() then found nothing left to
-// rename and died with ENOENT — the save was silently LOST. That is exactly the
-// 114 × "[SESSION] Write error: ENOENT" recorded in the logs over 46 days.
-// Giving each write its own temp (pid + monotonic counter + random) removes the
-// shared name, so concurrent writers can never steal each other's file. The last
-// rename() still wins atomically, which is the intended last-writer-wins.
-let _tmpSeq = 0;
-function tmpPathFor(targetPath) {
-  _tmpSeq = (_tmpSeq + 1) % 1000000;
-  return `${targetPath}.${process.pid}.${_tmpSeq}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-}
-function atomicWriteSync(targetPath, data) {
-  const tmp = tmpPathFor(targetPath);
-  try {
-    fs.writeFileSync(tmp, data);
-    fs.renameSync(tmp, targetPath);
-  } catch (err) {
-    // Don't leave an orphan temp behind; the error still propagates.
-    try { fs.unlinkSync(tmp); } catch { /* already gone */ }
-    throw err;
-  }
-}
-function atomicWrite(targetPath, data, cb) {
-  const tmp = tmpPathFor(targetPath);
-  fs.writeFile(tmp, data, (err) => {
-    if (err) { fs.unlink(tmp, () => {}); return cb(err); }
-    fs.rename(tmp, targetPath, (rErr) => {
-      if (rErr) fs.unlink(tmp, () => {});
-      cb(rErr);
-    });
-  });
-}
-
-// --- Step 1 spending brake (SESSION ENGINE REBUILD ROADMAP) -----------------
-// Pin a saner model and cap per-session token spend so one runaway chat can't
-// drain the owner's whole plan. The cap LOGIC is engine-agnostic — it carries
-// forward to the Agent-SDK engine in roadmap step 2 (the SDK turn's `usage`
-// feeds the same addTokensUsed accumulator).
-//   CLAUDE_MODEL      — LAST-RESORT model for spawned sessions, NOT an
-//                       override: a session pin wins, then the interactive
-//                       /model pick (~/.claude/settings.json "model", read at
-//                       spawn time), then CLAUDE_MODEL, then the legacy
-//                       'claude-opus-4-8' pin. A spawn
-//                       also carries a fallback ladder (→ claude-opus-5 →
-//                       claude-opus-4-8) retried automatically when the model
-//                       on top is unavailable / usage-limited. All of this
-//                       lives in ./model-fallback.js.
-//   SESSION_TOKEN_CAP — hard ceiling on a session's lifetime token use; a
-//                       backstop against pathological unbounded burn, set high
-//                       enough never to bite a normal long chat. Env-tunable.
-const { resolveModelChain, displayModelFor, ModelFallbackProc } = require('./model-fallback');
-const SESSION_TOKEN_CAP = parseInt(process.env.SESSION_TOKEN_CAP, 10) || 10000000;
+const chiParla = require('./chi-parla'); // #nm2c: chi parla nella chat
+const proprietario = require('./proprietario');
+const nomiFlotta = require('./nomi-flotta'); // #sn13: i nomi di lancio della flotta
+const {
+  TRASH_DIR, CLAIM_PY, _FLEET_TEAM_TYPE, FLEET_HOOKS_LOG, USE_SESSION_HOST, USE_SDK_ENGINE, USE_CLI_CUSTODE,
+  getSessionHostClient, MAX_HISTORY_PER_SESSION, resolveModelChain, displayModelFor, MODEL_FAMILIES,
+} = require('./session-manager-comune');
 
 class SessionManager {
   constructor(storePath) {
@@ -196,6 +33,16 @@ class SessionManager {
       try { require('./sdk-engine').onTurnIdle((sid) => setImmediate(() => this.deliverWaiting(sid))); }
       catch (err) { console.warn('[SESSION] attesa dei messaggi non agganciata al motore:', err.message); }
     }
+    if (USE_CLI_CUSTODE) require('./sdk-custode').collega(this);
+  }
+
+  // #ggs8: il server si sta spegnendo ma i CLI restano vivi. Un messaggio che arriva adesso
+  // si mette in coda (salvata) e parte dal server nuovo: qui non lo tratterebbe più nessuno.
+  siSpegne() { return USE_CLI_CUSTODE && !!global.__151_shutting_down; }
+
+  // #ggs8: quale turno esce adesso, salvato con la sua risposta (sdk-custode.js).
+  _segnaTurnoChiuso(session) {
+    if (USE_CLI_CUSTODE) session.turnoChiuso = require('./sdk-custode').segnoDelTurno(session.id);
   }
 
   // [29/10/2026] Scrivere adesso interromperebbe il CLI e ucciderebbe gli aiutanti?
@@ -216,7 +63,8 @@ class SessionManager {
     const list = this._waitingMessages.get(id) || [];
     list.push({ content: text, attachments: Array.isArray(attachments) ? attachments : [], nonce: nonce || null });
     this._waitingMessages.set(id, list);
-    console.log(`[SESSION] ${id.slice(0, 8)}: messaggio dell'utente in attesa (il modello parla, aiutanti vivi) — ${list.length} in coda`);
+    if (USE_CLI_CUSTODE) this.saveSync(); // il telefono riceve l'ack: da qui non si può perdere
+    console.log(`[SESSION] ${id.slice(0, 8)}: messaggio ${proprietario.di} in attesa (il modello parla, aiutanti vivi) — ${list.length} in coda`);
   }
 
   hasWaitingMessages(id) {
@@ -230,7 +78,7 @@ class SessionManager {
   // i messaggi in coda partono insieme, come un messaggio solo.
   deliverWaiting(id) {
     const list = this._waitingMessages.get(id);
-    if (!list || !list.length || !this._deliverWaiting) return false;
+    if (!list || !list.length || !this._deliverWaiting || this.siSpegne()) return false;
     const session = this.sessions.get(id);
     if (!session) { this._waitingMessages.delete(id); return false; }
     if (session.process) {
@@ -252,7 +100,7 @@ class SessionManager {
 
   create({ title, workingDirectory, permissionMode } = {}) {
     const id = randomUUID();
-    // PIN ALLA NASCITA: the session FIXES its model here, at
+    // PIN ALLA NASCITA (2026-08-16, the owner): the session FIXES its model here, at
     // creation — the terminal /model pick is only the default for NEW sessions.
     // Changing /model later never retargets this session; only the topbar chip
     // picker (setModel) can. resolveModelChain() with no pin = current default.
@@ -274,6 +122,7 @@ class SessionManager {
       // `model` mid-turn while the pin stays put, so the next turn re-tries the
       // pinned model first: ladder semantics unchanged).
       pinnedModel: bornModel,
+      pinEsatto: false, // true only when an exact version was picked (setModel)
       model: bornModel,
       team: null,
       contextTokens: 0,
@@ -281,7 +130,7 @@ class SessionManager {
       manuallyRenamed: false,
       autoTitled: false,
       // Hidden/ephemeral flag: Father's relay-created child sessions set this so
-      // they never show in the sidebar "Other" list. In-memory
+      // they never show in the sidebar "Other" list (the owner 2026-07-20). In-memory
       // for the session's life — not persisted; a restart wipes the children too.
       hidden: false,
       // Fleet numbering (FLIP 2026-07-20): stamped once when the type is known
@@ -333,13 +182,13 @@ class SessionManager {
     // (survives reload/restart), so a restart can NEVER trigger a second claim.py
     // increment for the same session — even if agentType somehow comes back null
     // after a reload. The old guard relied on agentType alone; if that field was
-    // ever cleared, the next turn re-claimed and bumped the counter (43→44
+    // ever cleared, the next turn re-claimed and bumped the counter (Director 43→44
     // bug). The latch closes that hole: minted exactly once. Checked FIRST so an
     // already-stamped session returns before the one-alive guard (it is itself the
     // live one and must never be blocked).
     if (session._fleetStamped) return;
     // Item 1 (2026-07-21): one-alive-per-type is now a HARD invariant for the
-    // special singletons (every «super» of the team file). If a live, already-
+    // special singletons (Director/Council). If a live, already-
     // stamped session of this same type exists, REJECT this duplicate spawn by
     // THROWING here — BEFORE we peek/claim a number or set the latch, so a blocked
     // duplicate consumes NO fleet number (no peek, no mint, no title). The throw
@@ -361,11 +210,11 @@ class SessionManager {
       session.agentNumber = (typeof n === 'number') ? n : null;
     }
     session._fleetStamped = true;
-    // Fix B: the stamped ticket IS the session title ("WRITER 45"). The LOCKED
+    // Fix B: the stamped ticket IS the session title ("DIRECTOR 45"). The LOCKED
     // number can never be dropped by an edit; a user rename only sets agentLabel
     // (the suffix). We sync title even when manuallyRenamed is set (setTeam flips
     // it as an auto-title guard), so the card name == the editable title.
-    if (!session.agentLabel) {
+    if (!session.agentLabel && !session.nomeDaNico && !session.autoTitled) { // #nm4o il nome del proprietario, #sn13 quello del lavoro
       session.title = this._fleetTitle(session.agentType, session.agentNumber, null);
     }
     this.save();
@@ -389,13 +238,13 @@ class SessionManager {
 
   // Fleet invariant ENFORCE — HARD BLOCK for the special singletons (Item 1,
   // 2026-07-21, was DETECT-AND-LOG). The intended shape is at most ONE live
-  // session per special agentType (one per «super» of the team file).
-  // Called from _stampFleet BEFORE any number is peeked/claimed. If a
+  // session per special agentType (one Director, one Council). Called from
+  // _stampFleet BEFORE any number is peeked/claimed. If a
   // live, already-stamped peer of the same special type exists, we LOG the block
   // AND THROW — the duplicate spawn fails with a clear error and consumes no
   // fleet number. Non-special types (or a first-of-its-kind) pass through silently.
   _enforceOneAlivePerType(session, type) {
-    const SPECIAL = new Set(Object.values(_fleetTeamType()).map((x) => String(x).toLowerCase()));
+    const SPECIAL = new Set(['director', 'council']);
     const t = String(type || (session && session.agentType) || '').toLowerCase();
     if (!SPECIAL.has(t)) return; // only the special singletons are gated
     for (const s of this.sessions.values()) {
@@ -411,22 +260,9 @@ class SessionManager {
     }
   }
 
-  // Fix B: compose a fleet session's canonical title from the LOCKED "TYPE N"
-  // prefix plus an optional user label. Single source of truth for the string so
-  // the server and client render it identically.
+  // Il nome di lancio della flotta: «Director 190», «Council» (#sn13, server/nomi-flotta.js).
   _fleetTitle(type, number, label) {
-    const prefix = `${String(type).toUpperCase()}${(typeof number === 'number') ? ' ' + number : ''}`;
-    const lab = (label == null) ? '' : String(label).trim();
-    return lab ? `${prefix} ${lab}` : prefix;
-  }
-
-  // Fix B: strip a LOCKED "TYPE N" prefix (any casing) off an incoming title so
-  // only the user's editable label survives — the number can never be edited away.
-  _fleetStripPrefix(session, title) {
-    let t = String(title || '').trim();
-    if (!session || !session.agentType || typeof session.agentNumber !== 'number') return t;
-    const re = new RegExp('^' + session.agentType + '\\s*' + session.agentNumber + '\\s*', 'i');
-    return t.replace(re, '').trim();
+    return nomiFlotta.titoloFlotta(type, number, label);
   }
 
   get(id) {
@@ -443,17 +279,18 @@ class SessionManager {
   rename(id, title) {
     const session = this.sessions.get(id);
     if (!session) throw new Error(`Session ${id} not found`);
-    // Fix B: on a FLEET session the "TYPE N" number is a LOCKED prefix. Whatever
-    // the client sends, we strip any leading prefix and keep ONLY the remainder
-    // as the editable label — the number in agentNumber is never touched, so an
-    // edit (even setting the name to the plain type) can NEVER wipe it. The
-    // stored title stays the canonical "TYPE N [label]" so card == title.
-    if (session.agentType && typeof session.agentNumber === 'number') {
-      const label = this._fleetStripPrefix(session, title);
-      session.agentLabel = label || null;
-      session.title = this._fleetTitle(session.agentType, session.agentNumber, session.agentLabel);
+    // [22/11/2026 #nm4o] Il nome che il proprietario scrive SOSTITUISCE tutto il vecchio,
+    // anche sulle sessioni della flotta: niente più «DIRECTOR 166» bloccato
+    // davanti (Fix B del 2026-07 tolto: «Director 166 7» e il 7 non si toglieva).
+    // Il numero resta solo dentro (agentNumber, i contatori della flotta).
+    // Nome vuoto su una sessione della flotta → torna «DIRECTOR 166».
+    const t = String(title == null ? '' : title).trim();
+    session.agentLabel = null;
+    session.nomeDaNico = !!t;
+    if (!t && session.agentType && typeof session.agentNumber === 'number') {
+      session.title = this._fleetTitle(session.agentType, session.agentNumber, null);
     } else {
-      session.title = title;
+      session.title = t || title;
     }
     session.manuallyRenamed = true;
     this.save();
@@ -480,245 +317,12 @@ class SessionManager {
     this.save();
   }
 
-  closeAll() {
-    for (const id of this.sessions.keys()) {
-      try { this.close(id); } catch {}
-    }
-  }
-
-  // User-initiated delete: snapshot to trash, THEN close. Distinct from close()
-  // on purpose — close() is also used by closeAll()/shutdown and relay-cleanup,
-  // which must NOT fill the trash. Only this method (wired to DELETE /api/sessions)
-  // archives a copy first.
-  trashAndClose(id) {
-    const session = this.sessions.get(id);
-    if (!session) throw new Error(`Session ${id} not found`);
-    const messages = Array.isArray(session.history) ? session.history.length : 0;
-    // Void: sessions with ≤1 message are pure noise (created, at most one turn —
-    // e.g. a blocked-duplicate spawn that pushed one prompt then threw, or a
-    // mis-opened card). VOID them (Item 2, 2026-07-21, was ==0): skip the trash
-    // entirely (nothing worth recovering) and emit NO session_delete event, so
-    // they never pollute Observatory stats or satisfaction. Straight to the void
-    // via the plain close() path.
-    if (messages <= 1) {
-      // Item 2: a voided session must not hold onto a fleet number. The counter
-      // is monotonic-never-reused (claim.py), so we RELEASE (audit ledger only,
-      // counter untouched) rather than decrement — the server never mints on this
-      // path (it only --peek's), so voiding here consumes no number by design. The
-      // release call records the retirement for stamped fleet sessions; best-effort.
-      if (session._fleetStamped && session.agentType) {
-        try {
-          _spawnHook('fleet-release', [CLAIM_PY, '--release', session.agentType]);
-        } catch (_) { /* number-release ledger is best-effort */ }
-      }
-      this.close(id);
-      return;
-    }
-    try { this._writeTrash(session); }
-    catch (e) { console.error('[TRASH] snapshot failed for', id, '-', e.message); }
-    // : the trash keeps the COMPLETE transcript too (every step, command and
-    // result), beyond Claude Code's 30 days — copied now, in a separate process.
-    if (session.claudeSessionId) {
-      try { require('./trascritti').archiviaInSottofondo(session.claudeSessionId); }
-      catch (e) { console.error('[TRASH] full transcript copy not started for', id, '-', e.message); }
-    }
-    logEvent('session_delete', {
-      session: id,
-      team: session.team || null,
-      messages,
-      tokens_lifetime: session.tokensUsed || 0,
-    });
-    // Fleet action log — record the close for the office model. Fire-and-forget,
-    // detached + unref'd, stdio ignored: a logging failure must NEVER block or
-    // throw into teardown. Mirrors the best-effort discipline in the py callers.
-    try {
-      _spawnHook('close-log', [FLEET_LOG_PY, 'append', session.team || 'session',
-        'close', session.title || '(untitled)', id]);
-    } catch (_) { /* logging is best-effort */ }
-    // Fleet numbering (FLIP 2026-07-20): deletion NO LONGER touches any counter.
-    // Numbers are monotonic tickets minted at spawn (see _stampFleet); a deleted
-    // session simply retires its number, which is never reused. The old
-    // `claim.py --release` delete-bump has been removed.
-    //
-    this.close(id);
-  }
-
-  _renderTranscript(s) {
-    const fmt = (d) => { try { return new Date(d).toLocaleString(); } catch { return String(d); } };
-    const L = [];
-    L.push(`Title:    ${s.title || 'Untitled'}`);
-    L.push(`Created:  ${fmt(s.created)}`);
-    L.push(`Deleted:  ${fmt(s.deletedAt || Date.now())}`);
-    L.push(`Session:  ${s.id}`);
-    if (s.team) L.push(`Team:     ${s.team}`);
-    L.push('='.repeat(64));
-    const hist = Array.isArray(s.history) ? s.history : [];
-    for (const h of hist) {
-      const who = h.role === 'user' ? 'USER' : (h.role === 'assistant' ? 'CLAUDE' : (h.role || '?').toUpperCase());
-      L.push('');
-      L.push(`[${who}]`);
-      if (h.thinking) L.push(`(thinking) ${h.thinking}`);
-      L.push(typeof h.content === 'string' ? h.content : JSON.stringify(h.content));
-      if (Array.isArray(h.tools) && h.tools.length) {
-        const tnames = h.tools.map(t => (typeof t === 'string' ? t : (t && (t.name || t.tool)) || JSON.stringify(t)));
-        L.push(`(tools used: ${tnames.join(', ')})`);
-      }
-      if (Array.isArray(h.attachments) && h.attachments.length) {
-        const names = h.attachments.map(a => (a && (a.name || a.filename)) || a).join(', ');
-        L.push(`(attachments: ${names})`);
-      }
-    }
-    L.push('');
-    return L.join('\n');
-  }
-
-  _writeTrash(session) {
-    fs.mkdirSync(TRASH_DIR, { recursive: true });
-    const deletedAt = new Date().toISOString();
-    // Full snapshot via the same serializer used for sessions.json, so a
-    // restore is byte-faithful (history, claudeSessionId for SDK resume, team…).
-    const snap = {
-      id: session.id,
-      title: session.title,
-      created: (session.created instanceof Date ? session.created : new Date(session.created)).toISOString(),
-      lastActivity: session.lastActivity ? (session.lastActivity instanceof Date ? session.lastActivity : new Date(session.lastActivity)).toISOString() : null,
-      lastMessage: session.lastMessage,
-      workingDirectory: session.workingDirectory,
-      history: session.history || [],
-      claudeSessionId: session.claudeSessionId || null,
-      permissionMode: session.permissionMode || 'plan',
-      team: session.team || null,
-      contextTokens: session.contextTokens || 0,
-      tokensUsed: session.tokensUsed || 0,
-      manuallyRenamed: !!session.manuallyRenamed,
-      autoTitled: !!session.autoTitled,
-      // The model was NOT snapshotted before 2026-08-20, so every pre-existing
-      // trash entry shows it as lost — irrecoverable, the history messages never
-      // carried it. From here on a deleted session keeps its model, both for the
-      // trash list and for a faithful restore.
-      model: session.model || null,
-      pinnedModel: session.pinnedModel || null,
-      // Fleet numbering (FLIP 2026-07-20): preserve the stamped ticket so a
-      // restore keeps the same number (never re-minted, never reused).
-      agentType: session.agentType || null,
-      agentNumber: (typeof session.agentNumber === 'number') ? session.agentNumber : null,
-      agentLabel: session.agentLabel || null,
-      _fleetStamped: !!session._fleetStamped,
-      deletedAt,
-    };
-    atomicWriteSync(path.join(TRASH_DIR, `${session.id}.json`), JSON.stringify(snap, null, 2));
-    atomicWriteSync(path.join(TRASH_DIR, `${session.id}.txt`), this._renderTranscript(snap));
-  }
-
-  listTrash() {
-    if (!fs.existsSync(TRASH_DIR)) return [];
-    const out = [];
-    for (const f of fs.readdirSync(TRASH_DIR)) {
-      if (!f.endsWith('.json')) continue;
-      try {
-        const snap = JSON.parse(fs.readFileSync(path.join(TRASH_DIR, f), 'utf-8'));
-        out.push({
-          id: snap.id,
-          title: snap.title || 'Untitled',
-          team: snap.team || null,
-          deletedAt: snap.deletedAt,
-          created: snap.created,
-          messageCount: Array.isArray(snap.history) ? snap.history.length : 0,
-          preview: snap.lastMessage || '',
-          // null for entries deleted before the model was snapshotted — the
-          // client renders those as "modello ignoto" rather than hiding them.
-          model: snap.model || null,
-        });
-      } catch (e) { console.error('[TRASH] unreadable entry', f, '-', e.message); }
-    }
-    out.sort((a, b) => new Date(b.deletedAt || 0) - new Date(a.deletedAt || 0));
-    return out;
-  }
-
-  getTrashTranscript(id) {
-    const txt = path.join(TRASH_DIR, `${id}.txt`);
-    if (!fs.existsSync(txt)) return null;
-    return fs.readFileSync(txt, 'utf-8');
-  }
-
-  restoreTrash(id) {
-    const jsonPath = path.join(TRASH_DIR, `${id}.json`);
-    if (!fs.existsSync(jsonPath)) throw new Error(`Trash entry ${id} not found`);
-    if (this.sessions.has(id)) throw new Error(`Session ${id} is already live`);
-    const snap = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
-    let hist = Array.isArray(snap.history) ? snap.history : [];
-    if (hist.length > MAX_HISTORY_PER_SESSION) hist = hist.slice(-MAX_HISTORY_PER_SESSION);
-    this.sessions.set(id, {
-      id,
-      title: snap.title || 'Restored session',
-      status: 'idle',
-      created: new Date(snap.created || Date.now()),
-      lastActivity: snap.lastActivity ? new Date(snap.lastActivity) : new Date(),
-      lastMessage: snap.lastMessage || '',
-      workingDirectory: snap.workingDirectory || process.env.HOME || process.cwd(),
-      history: hist,
-      process: null,
-      claudeSessionId: snap.claudeSessionId || null,
-      permissionMode: snap.permissionMode || 'plan',
-      team: snap.team || null,
-      contextTokens: snap.contextTokens || 0,
-      tokensUsed: snap.tokensUsed || 0,
-      manuallyRenamed: !!snap.manuallyRenamed,
-      autoTitled: !!snap.autoTitled,
-      // Restore the model the session actually ran on. Undefined (not null) for
-      // pre-2026-08-20 entries so the normal resolve-chain default still applies.
-      model: snap.model || undefined,
-      pinnedModel: snap.pinnedModel || undefined,
-      // Fleet numbering (FLIP 2026-07-20): restore the stamped ticket verbatim.
-      agentType: snap.agentType || null,
-      agentNumber: (typeof snap.agentNumber === 'number') ? snap.agentNumber : null,
-      // Fix B: restore the editable label. Fix A: a restored fleet session that
-      // already carries a number is sealed so the restore can never re-claim.
-      agentLabel: snap.agentLabel || null,
-      _fleetStamped: !!snap._fleetStamped || (!!snap.agentType && typeof snap.agentNumber === 'number'),
-      _resumeAttempts: 0,
-    });
-    this.save();
-    // Out of trash now that it's live again.
-    try { this.purgeTrash(id); } catch {}
-    logEvent('session_restore', {
-      session: id,
-      team: snap.team || null,
-      messages: Array.isArray(hist) ? hist.length : 0,
-    });
-    return this._serialize(this.sessions.get(id));
-  }
-
-  purgeTrash(id) {
-    let removed = false;
-    for (const ext of ['.json', '.txt']) {
-      const p = path.join(TRASH_DIR, `${id}${ext}`);
-      if (fs.existsSync(p)) { fs.rmSync(p, { force: true }); removed = true; }
-    }
-    return removed;
-  }
-
   // Kill all running processes without deleting sessions (for graceful shutdown)
-  // Does NOT flush stream buffers to history — the client already has partial
-  // text from deltas. Flushing would cause duplicates on reconnect because the
-  // client's historyLength wouldn't account for the new entry.
-  killAllProcesses() {
-    for (const session of this.sessions.values()) {
-      if (session.process) {
-        this.clearStream(session.id);
-        try { session.process.kill('SIGTERM'); } catch {}
-        session.process = null;
-        session.status = 'idle';
-      }
-    }
-    if (USE_SDK_ENGINE) {
-      try { require('./sdk-engine').shutdownAllWarm(); }
-      catch (e) { console.error('[SESSION] sdk shutdown failed:', e.message); }
-    }
-  }
-
-  // Async version: kills all processes and waits for them to exit (or timeout)
-  // Returns a Promise that resolves when all children are confirmed dead
+  // and wait for them to exit (or timeout). Returns a Promise that resolves when
+  // all children are confirmed dead. Does NOT flush stream buffers to history —
+  // the client already has partial text from deltas. Flushing would cause
+  // duplicates on reconnect because the client's historyLength wouldn't account
+  // for the new entry.
   killAllProcessesAsync(timeoutMs = 4000) {
     const promises = [];
     for (const session of this.sessions.values()) {
@@ -750,373 +354,6 @@ class SessionManager {
     return promises.length ? Promise.all(promises) : Promise.resolve();
   }
 
-  // Il testo che il modello riceve per un messaggio del proprietario: allegati in testa, «!comandi» prima di tutto.
-  // Uno solo per sendMessage e foldUserMessage.
-  _promptFor(session, text, attachments = []) {
-    let prompt = text;
-    if (attachments.length > 0) {
-      // Accept legacy shape (string path) and new shape ({path,name,mime,size}).
-      // Always emit `[Attached file: <abs path>]` so Claude Code's Read tool
-      // can pick it up unambiguously. For images we'd ideally inject a base64
-      // image content block, but the Claude CLI `-p` flag only takes a text
-      // string — there is no stdin path for structured content blocks today.
-      // TODO(image-blocks): when the CLI supports structured input on stdin,
-      // attach `{type:"image",source:{type:"base64",media_type,data}}` blocks
-      // for mime.startsWith('image/') instead of relying on Read.
-      const fileRefs = attachments.map(a => {
-        const meta = (typeof a === 'string') ? { path: a, name: a.split(/[\\/]/).pop(), mime: '' } : a;
-        const absPath = meta.path;
-        const mime = (meta.mime || '').toLowerCase();
-        const name = meta.name || absPath.split(/[\\/]/).pop();
-        let line = `- ${name} (${mime || 'unknown'}): ${absPath}`;
-        // For audio/video, inline the auto-transcript so Claude sees speech content.
-        if (mime.startsWith('audio/') || mime.startsWith('video/')) {
-          const cached = transcribe.readCachedTranscript(absPath);
-          if (cached) {
-            line += `\n  Transcript: """${cached}"""`;
-          } else {
-            line += `\n  Transcript: not available yet (whisper still processing)`;
-          }
-        }
-        return line;
-      }).join('\n');
-      const header = `[The user attached the following file(s). You MUST invoke the Read tool on each absolute path below before answering — the user expects you to have actually read the contents:\n${fileRefs}\n]`;
-      prompt = `${header}\n\n${text}`;
-    }
-    // «!comando» lanciati dal proprietario nella chat dopo l'ultimo messaggio: Claude
-    // li vede ora, in testa (server/comando-chat.js).
-    const comandiDiNico = require('./comando-chat').prendiPerClaude(session);
-    if (comandiDiNico) prompt = `${comandiDiNico}\n\n${prompt}`;
-    return prompt;
-  }
-
-  // [11/11/2026 ] il proprietario scrive mentre il modello parla con aiutanti vivi. Prima il messaggio aspettava
-  // in memoria la FINE del turno (misurato l'11/11: 98 minuti, poi fuso col successivo; perso a ogni riavvio,
-  // 10/11). Ora: subito nella cronologia (voce sua, col suo nonce, salvata) e subito nell'input del CLI con
-  // priority 'next': entra nel turno in corso alla prossima pausa fra due strumenti, senza interrompere
-  // (prova /tmp/prova-next 11/11: spinto a 8 s, piegato a 25 s nello stesso turno, aiutante vivo; il result
-  // porta l'uuid del turno E quello piegato, resultIsForeign non lo scarta). Falso = non piegato: si usa la coda.
-  foldUserMessage(id, { content, attachments, nonce } = {}) {
-    const session = this.sessions.get(id);
-    if (!session || !USE_SDK_ENGINE) return false;
-    let text = String(content || '');
-    const m = text.match(/^\[INTERRUPTION:[^\]]*\]\n\n([\s\S]*?)\n\n\[Take note[^\]]*\]\s*$/);
-    if (m) text = m[1];
-    const att = Array.isArray(attachments) ? attachments : [];
-    const prompt = this._promptFor(session, text, att);
-    let ok = false;
-    try { ok = require('./sdk-engine').foldIntoTurn(id, prompt) === true; } catch { ok = false; }
-    if (!ok) return false;
-    const entry = { role: 'user', content: text, attachments: att, timestamp: Date.now() };
-    if (nonce) entry.nonce = nonce;
-    session.history.push(entry);
-    session.lastActivity = new Date();
-    this.saveSync();
-    console.log(`[SESSION] ${id.slice(0, 8)}: messaggio dell'utente piegato nel turno in corso (next), niente attesa`);
-    return true;
-  }
-
-  sendMessage(id, text, attachments = [], opts = {}) {
-    const session = this.sessions.get(id);
-    if (!session) throw new Error(`Session ${id} not found`);
-    if (session.process) throw new Error(`Session ${id} is busy`);
-
-    // Step 1 spending brake: hard-stop a session that has burned an absurd
-    // amount of tokens over its life, so one runaway chat can't keep draining
-    // the plan. Checked before any state mutation — a clean throw like the
-    // 'is busy' guard above; the existing sendMessage error path surfaces it.
-    if ((session.tokensUsed || 0) >= SESSION_TOKEN_CAP) {
-      console.warn(`[BRAKE] Session ${id.slice(0, 8)} hit token cap (${session.tokensUsed} >= ${SESSION_TOKEN_CAP})`);
-      throw new Error('This chat has reached its usage limit. Please start a new chat.');
-    }
-
-    if (/^\s*\/wrap\b/.test(String(text || ''))) { session.wrappedAt = Date.now(); } // : il proprietario chiude a mano
-
-    // [29/10/2026] il proprietario scrive: il conto degli aiutanti fermati riparte da zero.
-    if (USE_SDK_ENGINE) { try { require('./sdk-engine').clearStopped(id); } catch {} }
-    session.status = 'busy';
-    session.lastActivity = new Date();
-    // Observatory: stamp turn start so finishMessage can compute latency + the
-    // per-turn token delta. In-memory only (not persisted) — a turn that spans
-    // a restart simply won't emit a timing event, which is correct.
-    session._turnStart = Date.now();
-    session._turnStartTokens = session.tokensUsed || 0;
-    // opts.skipUserAppend: used by (1) the M9 vector-1 restart-resume path in
-    // index.js, where the interrupted user message is ALREADY in history (kept,
-    // sitting above the marked-interrupted partial). Skipping the push avoids a
-    // duplicate user bubble so the continuation streams cleanly below the partial;
-    // (2) the «!comando» auto-reply:
-    // Claude answers by himself after the owner's command, with no «You» bubble.
-    // Default (no opts) is byte-identical to before — every normal send appends.
-    if (!opts.skipUserAppend) {
-      const userEntry = { role: 'user', content: text, attachments, timestamp: Date.now() };
-      // [NONCE-PERSIST 2026-08-15] Stamp the client's send-nonce on the durable
-      // history entry (serialized verbatim by _serializeAll → sessions.json, and
-      // saveSync below runs immediately). This is the truth anchor that lets
-      // index.js reseed globalProcessedNonces at boot, so a client redelivery
-      // with the ORIGINAL nonce after a server restart is skipped instead of
-      // re-executed. Bonus: the client's `history` handler already seeds its
-      // _renderedNonces from history-entry nonces (public/js/ws.js) — until now
-      // the field never arrived. Absent nonce (relay children, older clients) ⇒
-      // entry shape byte-identical to before.
-      if (opts.nonce) userEntry.nonce = opts.nonce;
-      session.history.push(userEntry);
-    }
-    // Fleet numbering (Fix I): claim the monotonic number at FIRST REAL USE — this
-    // first user message — NOT at spawn. Trigger off the _fleetStamped latch (not
-    // agentType), so it fires for BOTH: a team-launched session whose type setTeam
-    // pre-recorded (agentType set, still unstamped, no number yet), AND a blank
-    // session where someone typed a super agent's command (type detected from history here). The
-    // latch guarantees it mints exactly once; non-fleet sessions cost only the
-    // cheap history scan in detectFleetType.
-    if (!session._fleetStamped) {
-      const ft = session.agentType || detectFleetType(session);
-      if (ft) this._stampFleet(session, ft);
-    }
-    // Save immediately so user message survives server restart
-    this.saveSync();
-
-    let prompt = this._promptFor(session, text, attachments);
-
-    // NOTE (2026-08-15 phone long-message regression fix): the prompt is now
-    // delivered to the engine via STDIN (see below, ~line 840) or the Agent SDK
-    // appendPrompt — NEITHER has the ~32 KB CreateProcess/argv (`ENAMETOOLONG`)
-    // limit that the old `-p <prompt>` argv delivery had. The former
-    // spool-to-file guard (PROMPT_INLINE_LIMIT = 25000) belonged to that argv
-    // era and, now that argv is gone, actively BROKE every message > 25 KB: it
-    // silently REPLACED the user's real text with a stub telling the model to
-    // Read a temp file, so from the phone a long message "did nothing" (the
-    // model never saw the words, and on the SDK/relay engines the temp file
-    // often wasn't even readable from the CLI host). Removed entirely — the full
-    // message is delivered as-is. Stdin comfortably handles multi-MB payloads,
-    // and the WS/express layers already cap ingress at 100 MB (index.js), so
-    // there is no unbounded-input foot-gun to reintroduce here.
-
-    if (process.env.DEBUG_PROMPT) console.log('[attach-srv] sendMessage final prompt (' + Buffer.byteLength(prompt, 'utf8') + 'B):\n' + prompt);
-
-    // Claude CLI 2.1.x removed --permission-prompt-tool, so the MCP-based
-    // permission broker no longer works. Use 'auto' mode — settings.json
-    // deny rules still protect against catastrophic commands.
-    const now = new Date();
-    const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-    // Part-of-day label ONLY (no clock time) on purpose: this string goes into
-    // the cached --append-system-prompt, so a precise stamp would change the
-    // cached prefix and force a prompt-cache miss. A 4-bucket label changes at
-    // most 4×/day, so an active session keeps the same cached prefix across a
-    // whole morning/afternoon (the cache discount holds). Buckets for the owner:
-    // night 00–06, morning 06–12, afternoon 12–18, evening 18–24.
-    const _h = now.getHours();
-    const timeStr = _h < 6 ? 'night' : _h < 12 ? 'morning' : _h < 18 ? 'afternoon' : 'evening';
-
-    // Auto-memory (flag-gated by MEMORY_AUTO; lazy-required so OFF loads nothing,
-    // wrapped so it can never throw into the spawn path). See server/memory-engine.js.
-    let memPreface = '';
-    if (process.env.MEMORY_AUTO) {
-      try { memPreface = require('./memory-engine').getMemoryPreface(); } catch { memPreface = ''; }
-    }
-
-    // Self-writing skills (flag-gated by SKILLS_AUTO; lazy-required so OFF loads
-    // nothing, wrapped so it can never throw into the spawn path). Injects an
-    // INDEX of draft recipe names+descriptions only (progressive disclosure).
-    // See server/skill-writer.js.
-    let skillPreface = '';
-    if (process.env.SKILLS_AUTO) {
-      try { skillPreface = require('./skill-writer').getSkillIndexPreface(); } catch { skillPreface = ''; }
-    }
-
-    // RESTART_MEMORY: if this session was just resumed after a server restart,
-    // inject a one-shot note telling the model what it had already done before
-    // the restart (sourced from the restart banner + this session's action
-    // journal). Reaches BOTH engines: _spawnClaude's SDK branch reads the note
-    // back out of --append-system-prompt. One-shot: cleared after first use so
-    // normal follow-up turns don't see it.
-    let restartPreface = '';
-    if (process.env.RESTART_MEMORY && session._restartNote) {
-      try {
-        const rj = require('./restart-journal');
-        restartPreface = rj.formatNote(session._restartNote, rj.readTail(id));
-        if (restartPreface) {
-          // TEMPORARY (verification) — prove the note actually lands in context.
-          console.log(`[RESTART-MEMORY] Injected resume note for ${id.slice(0, 8)}:\n${restartPreface}`);
-        }
-      } catch { restartPreface = ''; }
-      delete session._restartNote; // one-shot
-    }
-
-    // Clickable-options producer. The client (public/js/chat.js parseAndRenderOptions)
-    // turns a literal <options><option>…</option></options> block into tappable A/B/C
-    // buttons, but nothing was ever instructing the model to EMIT that markup — so the
-    // buttons almost never appeared (the model wrote plain "1A / 1B" prose instead).
-    // Constant string ⇒ stays in the cached prompt prefix (no cache miss). Reaches the
-    // SDK engine too (the SDK branch re-reads --append-system-prompt at _spawnClaude).
-    const optionsPreface = ' When you end a turn by asking the user to choose between a small set of mutually-exclusive options (an A/B/C style decision), then IN ADDITION to your normal prose, append at the very end of the message a machine-parseable block wrapped EXACTLY like this: <options><option>first choice</option><option>second choice</option></options>. Put each choice in its own <option> tag, keep each label short, and make the label the exact text you want sent back if the user picks it. Emit this block ONLY when you are genuinely offering a discrete pick — never otherwise.';
-
-    // Model chain resolved PER SPAWN from the session's OWN pin (2026-08-16):
-    // the session fixed its model at creation (or via the chip picker /
-    // setModel) and NEVER follows a later terminal /model change — that only
-    // sets the default for NEW sessions. Legacy sessions (created pre-pin) are
-    // pinned here on their first spawn to the model they last ran with
-    // (persisted `model`), else to the current default. args carry the resolved
-    // primary; the full chain rides along so _spawnClaude can retry with the
-    // next model if the first is unavailable.
-    if (!session.pinnedModel) {
-      session.pinnedModel = session.model || resolveModelChain()[0];
-    }
-    const modelChain = resolveModelChain(session.pinnedModel);
-    // Stamp the model on the session for the UI card. Primary of THIS spawn,
-    // but shown as a PRECISE version (round #5, 1a) — modelChain[0] may be a
-    // bare family alias ('opus'), which the CLI resolves to its newest; keep
-    // the card on a real name ('claude-opus-5') meanwhile. The spawn args below
-    // still hand the CLI the bare alias so it picks the true newest, and the
-    // init line re-stamps whatever actually runs. If the fallback ladder later
-    // wins with a different model, onModelChange (wired in _spawnClaude)
-    // re-stamps `model`; the PIN stays put so the next turn re-tries it first.
-    session.model = displayModelFor(modelChain[0]);
-
-    const args = [
-      '-p',
-      '--model', modelChain[0],
-      '--output-format', 'stream-json',
-      '--verbose',
-      '--include-partial-messages',
-      '--permission-mode', 'auto',
-      '--append-system-prompt', `Current date: ${dateStr}. Time of day: ${timeStr}.${memPreface}${skillPreface}${restartPreface}${optionsPreface}`,
-    ];
-
-    // First message: no session flag — let CLI create a new session
-    // Subsequent messages: resume the CLI's own session
-    if (session.claudeSessionId) {
-      args.push('--resume', session.claudeSessionId);
-    }
-
-    const proc = this._spawnClaude({
-      sessionId: id,
-      args,
-      cwd: session.workingDirectory,
-      env: { ...process.env },
-      stdinMode: 'pipe',
-      modelChain,
-    });
-
-    session.process = proc;
-
-    // Deliver the prompt via stdin. Previously passed as `-p <prompt>` argv,
-    // which hit ENAMETOOLONG on Windows (the old host) once prompt + args neared 32 KB.
-    // stdin has no such limit. Writing + ending synchronously after spawn is
-    // safe: the daemon / Node pipe buffers until the child opens its read end.
-    try {
-      if (proc.stdin && typeof proc.stdin.write === 'function') {
-        proc.stdin.write(prompt, 'utf8');
-        if (typeof proc.stdin.end === 'function') proc.stdin.end();
-      } else {
-        console.error('[attach-srv] proc.stdin unavailable — prompt not delivered');
-      }
-    } catch (err) {
-      console.error('[attach-srv] failed to write prompt to stdin:', err && err.message);
-    }
-
-    return { process: proc, session: this.sessions.get(id) };
-  }
-
-  // Phase 2: single spawn site, branches on USE_SESSION_HOST.
-  // Flag OFF → child_process.spawn (identical args to the pre-Phase-2 call).
-  // Flag ON  → session-host daemon via IPC. Returns a RemoteProc that
-  //            duck-types ChildProcess for spawnStreamHandler in index.js.
-  _spawnClaude({ sessionId, args, cwd, env, stdinMode, modelChain }) {
-    // Ordered model ladder for this spawn (primary → fallbacks). sendMessage
-    // passes it in; resolve here too (from the session's pin) so any future
-    // caller is covered.
-    const chain = (modelChain && modelChain.length)
-      ? modelChain
-      : resolveModelChain((this.sessions.get(sessionId) || {}).pinnedModel);
-    // Keep session.model honest when the ladder falls back: re-stamp with the
-    // model the retry actually uses, so the UI card shows what's really running.
-    const onModelChange = (model) => {
-      const s = this.sessions.get(sessionId);
-      if (s) s.model = model;
-    };
-    // SESSION ENGINE REBUILD (step 2): the Agent-SDK engine. Behind
-    // USE_SDK_ENGINE — when off, this branch is skipped and sdk-engine.js is
-    // never even require()d, so the legacy path is provably unaffected.
-    // startTurn() returns a per-turn ChildProcess-shaped handle backed by a
-    // warm, persistent SDK session (sdk-engine.js owns its lifecycle).
-    // Wrapped in ModelFallbackProc: on a model-unavailable startup failure the
-    // dead warm session is deregistered by its own teardown, so the retry's
-    // startTurn() transparently creates a fresh warm session on the next model.
-    if (USE_SDK_ENGINE) {
-      const sdkEngine = require('./sdk-engine');
-      const session = this.sessions.get(sessionId);
-      const aspIdx = args.indexOf('--append-system-prompt');
-      const turnOpts = {
-        sessionId,
-        cwd,
-        resume: (session && session.claudeSessionId) || null,
-        appendSystemPrompt: aspIdx >= 0 ? args[aspIdx + 1] : null,
-      };
-      return new ModelFallbackProc({
-        models: chain,
-        onModelChange,
-        spawnAttempt: (model) => sdkEngine.startTurn({ ...turnOpts, model }),
-      });
-    }
-    if (USE_SESSION_HOST) {
-      const client = getSessionHostClient();
-      // client.spawn is async; we need a sync ChildProcess-shape return.
-      // Create the RemoteProc eagerly, kick off spawn, surface failures via
-      // 'error' event so spawnStreamHandler's proc.on('error', ...) catches
-      // unreachable-daemon cases — no silent local fallback.
-      const { RemoteProc } = require('./session-host-client');
-      const proc = new RemoteProc(client, sessionId, stdinMode || 'ignore');
-      // Register in client's proc map up front so daemon-initiated events
-      // (stdout/stderr/exit) find their target.
-      client.procs.set(sessionId, proc);
-      client.spawn({ sessionId, args, cwd, env, stdinMode: stdinMode || 'ignore' })
-        .then((spawned) => {
-          // spawn() returns the same RemoteProc it registered; reuse our
-          // handle's pid from the ack.
-          proc.pid = spawned.pid;
-        })
-        .catch((err) => {
-          // Emit on next tick so the caller has time to attach listeners.
-          setImmediate(() => {
-            proc.emit('error', err);
-            proc._emitClose(1, null);
-          });
-        });
-      return proc;
-    }
-    // Local CLI available — spawn directly, wrapped in the model ladder: each
-    // attempt clones args with its own '--model' value, so `-p` argv and any
-    // retry always agree on the model actually in use.
-    if (fs.existsSync(CLAUDE_BIN)) {
-      return new ModelFallbackProc({
-        models: chain,
-        onModelChange,
-        spawnAttempt: (model) => {
-          const a = args.slice();
-          const mi = a.indexOf('--model');
-          if (mi >= 0 && mi + 1 < a.length) a[mi + 1] = model;
-          else a.push('--model', model);
-          return spawn(CLAUDE_BIN, a, {
-            cwd,
-            env,
-            stdio: [stdinMode || 'ignore', 'pipe', 'pipe'],
-          });
-        },
-      });
-    }
-
-    // [2026-10-12] No local CLI used to mean «we're the Pi»: the session went
-    // to the PC through PeerProc (server/peer-relay.js). The Machine no longer
-    // runs on the Pi, so that branch is gone (history: git log -- server/peer-relay.js).
-    // Nothing available — spawn will fail with a clear error
-    return spawn(CLAUDE_BIN, args, {
-      cwd,
-      env,
-      stdio: [stdinMode || 'ignore', 'pipe', 'pipe'],
-    });
-  }
-
   // Called by server when it sees a session_id in the CLI init event
   setClaudeSessionId(id, claudeSessionId) {
     const session = this.sessions.get(id);
@@ -1139,45 +376,64 @@ class SessionManager {
     const session = this.sessions.get(id);
     if (!session) throw new Error(`Session ${id} not found`);
     session.team = team;
-    // Fleet launches (_launchTeam) set a clean title (e.g. "Writer")
-    // and then PATCH the team color through here. Mark the session so the
-    // auto-titler skips it and leaves the clean title alone.
-    session.manuallyRenamed = true;
+    // Fleet launches PATCH the team color through here. [13/12 #sn13] Only the
+    // Director (and Stormer, #cnn4) keeps its launch name; every other team gets its work name (auto-title).
+    if (nomiFlotta.tieneNomeDiLancio(team)) session.manuallyRenamed = true;
     // Fix I: the team color identifies the fleet TYPE at CREATION, but we do NOT
     // mint the number here anymore. Minting at spawn/setTeam inflated the counters
-    // (one number per throwaway session) because every throwaway session that got
+    // ("council nine and father 34") because every throwaway session that got
     // team-tagged and then deleted-without-use still burned a number. Instead we
     // only RECORD the type (so the card can pin immediately), and defer the actual
     // number claim to first real use (the first user message → sendMessage →
     // _stampFleet). A session opened and deleted without ever being used never
     // reaches _stampFleet, so it claims NOTHING.
-    const ft = _fleetTeamType()[team];
+    const ft = _FLEET_TEAM_TYPE[team];
     if (ft) {
       session.agentType = session.agentType || ft;
       // Provisional title until the number is minted on first use; a real user
       // label (agentLabel) or an already-minted number is never clobbered.
-      if (!session.agentLabel && typeof session.agentNumber !== 'number') {
-        session.title = ft.toUpperCase();
+      if (!session.agentLabel && !session.nomeDaNico && typeof session.agentNumber !== 'number') {
+        session.title = ft;
       }
     }
     this.save();
   }
 
-  // [12/11/2026 ] La sessione si è chiusa con l'agente Wrap: il resoconto che
-  // il proprietario manderà alla sessione speciale porta con sé la domanda «la butto?».
+  // [12/11/2026 #k593] La sessione si è chiusa con l'agente Wrap: il resoconto che
+  // il proprietario manderà al Director porta con sé la domanda «la butto?» (al-director.js).
+  // [22/11/2026 #nm2c] La sessione chiama la skill di una squadra: da qui parla
+  // quella. Ritorna la voce nuova (per dirla subito allo schermo) o null.
+  // [22/11/2026 #nm4o] L'Overseer è solo il saluto: se nella sessione lavora
+  // già una squadra (il proprietario l'ha chiamata, o la sessione è passata a lei), una
+  // chiamata alla skill «overseer» (~/CLAUDE.md la vuole a ogni avvio) non le
+  // ruba il nome. Solo il proprietario che scrive «/overseer …» lo rimette.
+  markSpeaker(id, squadra) {
+    const session = this.sessions.get(id);
+    if (!session || !squadra || session.speaker === squadra) return null;
+    if (squadra === chiParla.DI_BASE && chiParla.squadraDi(session) !== chiParla.DI_BASE) return null;
+    session.speaker = squadra;
+    this.save();
+    return chiParla.voce(squadra, session);
+  }
+
+  // [22/11/2026 #nm4o] Il proprietario comincia il messaggio con «/apps …»: da qui parla
+  // quella squadra, e lo schermo lo sa SUBITO (onVoce → «voce» via WS). Prima lo
+  // sapeva solo a fine turno: la bolla che si scriveva restava «👁️ Overseer»,
+  // il nome che la sessione aveva prima del primo messaggio (screenshot 22:27).
+  _comandoDiNico(session, text) {
+    const c = chiParla.daComando(text);
+    if (!c) return;
+    const cambia = session.speaker !== c;
+    session.speaker = c;
+    if (!cambia || typeof this.onVoce !== 'function') return;
+    try { const v = chiParla.voce(c, session); if (v) this.onVoce(session.id, v); } catch (_) { /* mai nell'invio */ }
+  }
+
   markWrapped(id) {
     const session = this.sessions.get(id);
     if (!session) return;
     session.wrappedAt = Date.now();
     this.save();
-  }
-
-  setContextTokens(id, tokens) {
-    const session = this.sessions.get(id);
-    if (session) {
-      session.contextTokens = tokens;
-      // Don't save on every token update — debounced save handles it
-    }
   }
 
   // Step 1 spending brake: accumulate the tokens a session has consumed across
@@ -1194,14 +450,18 @@ class SessionManager {
 
   // --- Stream buffer: tracks in-progress response so reconnecting clients can resume ---
 
-  startStream(id) {
-    this.streamBuffers.set(id, { text: '', tools: [], lastFlush: '' });
+  // `foto` (#ggs8): si riprende il turno del web di prima, non se ne apre uno.
+  startStream(id, foto) {
+    this.streamBuffers.set(id, { text: '', tools: [], lastFlush: '', inizio: Date.now(), ...(foto && foto.buffer) });
     // Detached-runs (flag DETACHED_RUNS): begin a fresh turn in the ordered
     // replay log — clears the previous turn's retained events while keeping the
     // monotonic seq counter running, so a stale prior `done` can't bleed into
     // this turn's replay. Inert/no-op when the flag is off.
     if (process.env.DETACHED_RUNS) {
-      try { require('./stream-log').startTurn(id); } catch {}
+      try {
+        const registro = require('./stream-log');
+        if (foto && foto.registro) registro.riapri(id, foto.registro); else registro.startTurn(id);
+      } catch {}
     }
     // Periodic flush: save partial response to disk every 10s during streaming
     // so even a hard crash preserves most of the response
@@ -1376,6 +636,7 @@ class SessionManager {
           role: 'assistant',
           content: idleHold ? buf.text : buf.text + '\n\n*[Stopped by user]*',
           tools: buf.tools || [],
+          toolsTutti: true,
           timestamp: Date.now(),
         });
         session.lastMessage = buf.text.slice(0, 100);
@@ -1384,6 +645,7 @@ class SessionManager {
       // knows to skip finishMessage/done (prevents the stale-done race condition
       // where an old close event nukes a newly spawned process).
       session.process._userKilled = true;
+      this._segnaTurnoChiuso(session);
       session.process.kill('SIGTERM');
       session.process = null;
       session.status = 'idle';
@@ -1399,12 +661,14 @@ class SessionManager {
   finishMessage(id, fullResponse, tools = [], thinking = '', steps = [], discarded = []) {
     const session = this.sessions.get(id);
     if (!session) return;
+    this._segnaTurnoChiuso(session);
     session.process = null;
     session.status = 'idle';
     session._resumeAttempts = 0; // Reset crash-loop counter on successful completion
     session.lastActivity = new Date();
     session.lastMessage = fullResponse.slice(0, 100);
-    const entry = { role: 'assistant', content: fullResponse, tools, timestamp: Date.now() };
+    // toolsTutti (#k44g): `tools` ha ogni uso, non i nomi una volta sola → il numero a schermo è vero.
+    const entry = { role: 'assistant', content: fullResponse, tools, toolsTutti: true, timestamp: Date.now() };
     if (thinking) entry.thinking = thinking;
     // [2026-10-01] I passaggi intermedi (testo prima dell'ultimo strumento):
     // il client li mostra ripiegati, la risposta è solo `content`.
@@ -1412,6 +676,8 @@ class SessionManager {
     // [2026-10-04] Le versioni scartate dal controllo delle regole: il client
     // le mostra chiuse in una riga grigia sopra la risposta rifatta.
     if (Array.isArray(discarded) && discarded.length) entry.discarded = discarded;
+    // [22/11/2026 #nm2c] La squadra che ha scritto questa risposta (nome e segno da colori.json).
+    { const v = chiParla.voce(chiParla.squadraDi(session), session); if (v) entry.voce = v; }
     session.history.push(entry);
     if (session.history.length > MAX_HISTORY_PER_SESSION) {
       session.history = session.history.slice(-MAX_HISTORY_PER_SESSION);
@@ -1420,9 +686,9 @@ class SessionManager {
     // event. duration_ms = wall time since sendMessage; tokens = this turn's
     // delta (best-effort: if the `result` usage lands after this call it shows
     // on the next turn — acceptable for Phase 1). tool names only, deduped.
-    const toolNames = (Array.isArray(tools) ? tools : [])
+    const toolNames = [...new Set((Array.isArray(tools) ? tools : [])
       .map(t => (typeof t === 'string' ? t : (t && (t.name || t.tool)) || null))
-      .filter(Boolean);
+      .filter(Boolean))];
     logEvent('turn', {
       session: id,
       team: session.team || null,
@@ -1459,273 +725,6 @@ class SessionManager {
     if (this.hasWaitingMessages(id)) setImmediate(() => this.deliverWaiting(id));
   }
 
-  resumeInterrupted() {
-    const resumed = [];
-    for (const session of this.sessions.values()) {
-      if ((session.status === 'busy' || session.status === 'wrapping') && !session.process) {
-        session.status = 'idle';
-      }
-      if (session.status === 'interrupted') {
-        if (session.claudeSessionId) {
-          let lastUserMsg = null;
-          for (let i = session.history.length - 1; i >= 0; i--) {
-            if (session.history[i].role === 'user') {
-              lastUserMsg = session.history[i];
-              break;
-            }
-          }
-          if (lastUserMsg) {
-            session._pendingResume = {
-              text: lastUserMsg.content,
-              attachments: lastUserMsg.attachments || [],
-            };
-            resumed.push(session.id);
-          } else {
-            session.status = 'idle';
-          }
-        } else {
-          session.status = 'idle';
-          const last = session.history[session.history.length - 1];
-          if (last && last.partial && !last.content.endsWith('\n\n*[Response interrupted — send another message to continue]*')) {
-            last.content += '\n\n*[Response interrupted — send another message to continue]*';
-            last.partial = false;
-          }
-        }
-      }
-    }
-    this.save();
-    return resumed;
-  }
-
-  getPendingResumes() {
-    const pending = [];
-    for (const session of this.sessions.values()) {
-      if (session._pendingResume) {
-        pending.push({
-          id: session.id,
-          text: session._pendingResume.text,
-          attachments: session._pendingResume.attachments,
-        });
-      }
-    }
-    return pending;
-  }
-
-  clearPendingResume(id) {
-    const session = this.sessions.get(id);
-    if (session) delete session._pendingResume;
-  }
-
-  _serializeAll(gracefulExit = false) {
-    const data = [];
-    for (const s of this.sessions.values()) {
-      const entry = {
-        id: s.id,
-        title: s.title,
-        status: gracefulExit ? s.status : 'idle',
-        created: s.created.toISOString(),
-        lastActivity: s.lastActivity?.toISOString(),
-        lastMessage: s.lastMessage,
-        workingDirectory: s.workingDirectory,
-        history: s.history,
-        claudeSessionId: s.claudeSessionId,
-        permissionMode: s.permissionMode || 'plan',
-        team: s.team || null,
-        contextTokens: s.contextTokens || 0,
-        tokensUsed: s.tokensUsed || 0,
-        manuallyRenamed: !!s.manuallyRenamed,
-        autoTitled: !!s.autoTitled,
-        peerSessionId: s.peerSessionId || null,
-        // Model the session last spawned with (UI card label). Persisted so a
-        // restart keeps the card truthful; load() restores it via its spread.
-        model: s.model || null,
-        // The session's model PIN (2026-08-16) — survives restarts so a session
-        // keeps its birth/chip-picked model for life. load() restores via spread.
-        pinnedModel: s.pinnedModel || null,
-        // Guardia 1 (2026-08-10): marchio durevole del figlio relay del Father.
-        // Persisti `ephemeral` così sopravvive al restart e la Guardia 2 in load()
-        // può scartarlo (hidden da solo era in-memory → figli riapparivano).
-        ephemeral: !!s.ephemeral,
-        wrappedAt: s.wrappedAt || null, // : chiusa con Wrap, sopravvive al riavvio
-        // Fleet numbering (FLIP 2026-07-20): persist the stamped ticket so it
-        // survives reload. null on non-fleet sessions.
-        agentType: s.agentType || null,
-        agentNumber: (typeof s.agentNumber === 'number') ? s.agentNumber : null,
-        // Fix B: persist the editable label (the suffix after the locked number).
-        agentLabel: s.agentLabel || null,
-        // Persist the one-claim-per-lifetime latch so a restart never re-claims.
-        _fleetStamped: !!s._fleetStamped,
-        // Persist the crash-loop counter. Without this it resets to undefined
-        // on every boot, so the `_resumeAttempts >= 3` breaker in index.js can
-        // never trip and an interrupted session is auto-resumed unbounded —
-        // each resume re-ingests the full transcript (token drain, 2026-05-22).
-        _resumeAttempts: s._resumeAttempts || 0,
-        // [11/10/2026] Ultima volta che il proprietario l'ha aperta/letta da un apparecchio
-        // (session_read): il telefono che torna in vita toglie le notifiche più vecchie.
-        readAt: s.readAt || null,
-      };
-      // [12/11/2026 ] I messaggi del proprietario in coda (queueWaitingMessage: modello che parla, aiutanti vivi, non piegati)
-      // stavano solo in memoria: un riavvio li perdeva (10/11 20:25:50 «1 in coda», riavvio 21:09, mai partiti). Si salvano
-      // e load() li rimette in coda; partono a fine del turno ripreso, o al boot se la sessione è ferma (index.js).
-      const attesa = this._waitingMessages && this._waitingMessages.get(s.id);
-      if (attesa && attesa.length) entry.attesa = attesa.map((x) => ({ content: x.content, attachments: x.attachments || [], nonce: x.nonce || null }));
-      data.push(entry);
-    }
-    return JSON.stringify(data, null, 2);
-  }
-
-  save() {
-    if (this._saveTimer) clearTimeout(this._saveTimer);
-    this._saveTimer = setTimeout(() => {
-      try {
-        const data = this._serializeAll();
-        atomicWrite(this.storePath, data, (err) => {
-          if (err) return console.error('[SESSION] Write error:', err.message);
-          // Main write succeeded — mirror to the rolling .bak (last known-good).
-          atomicWrite(this.bakPath, data, (bErr) => {
-            if (bErr) console.error('[SESSION] Backup write error:', bErr.message);
-          });
-        });
-      } catch (err) {
-        console.error('[SESSION] Save error:', err.message);
-      }
-    }, 100);
-  }
-
-  saveSync() {
-    // Cancel any pending debounced save — it would overwrite interrupted statuses with idle
-    if (this._saveTimer) { clearTimeout(this._saveTimer); this._saveTimer = null; }
-    try {
-      const data = this._serializeAll(true);
-      atomicWriteSync(this.storePath, data);
-      // Mirror to the rolling .bak (last known-good) for parse-fail recovery.
-      try { atomicWriteSync(this.bakPath, data); }
-      catch (bErr) { console.error('[SESSION] Backup sync write error:', bErr.message); }
-    } catch (err) {
-      console.error('[SESSION] Sync save error:', err.message);
-    }
-  }
-
-  load() {
-    if (!fs.existsSync(this.storePath)) return;
-    let data;
-    try {
-      data = JSON.parse(fs.readFileSync(this.storePath, 'utf-8'));
-    } catch (mainErr) {
-      // Main file is corrupt. Do NOT return empty — that silently wipes every
-      // chat. Try the rolling .bak (last known-good) before giving up.
-      console.error(`[SESSION] !!! sessions.json parse FAILED (${mainErr.message}) — attempting .bak recovery`);
-      try {
-        if (!fs.existsSync(this.bakPath)) throw new Error('no .bak present');
-        data = JSON.parse(fs.readFileSync(this.bakPath, 'utf-8'));
-        console.error('[SESSION] !!! Recovered sessions from sessions.json.bak — chats preserved');
-      } catch (bakErr) {
-        console.error(`[SESSION] !!! .bak recovery also FAILED (${bakErr.message}) — starting empty`);
-        return;
-      }
-    }
-    try {
-      for (const s of data) {
-        // Guardia 2 (2026-08-10): REAP AL BOOT. Un figlio relay del Father
-        // (ephemeral, o il vecchio marchio solo-hidden) NON va reinserito: dopo un
-        // restart il suo processo CLI è morto (process:null) e il poller del Father
-        // è finito, quindi il job è già perso. Scartandolo qui NON può mai
-        // rirenderizzare nella sidebar, e la entry sparisce dal prossimo save().
-        // Realizza l'intento già documentato ("a restart wipes the children").
-        if (s.ephemeral || s.hidden) {
-          console.log('[SESSION] Reap figlio relay al boot', String(s.id).slice(0, 8));
-          continue;
-        }
-        // Enforce history limit on load (old sessions may exceed it)
-        if (s.history && s.history.length > MAX_HISTORY_PER_SESSION) {
-          s.history = s.history.slice(-MAX_HISTORY_PER_SESSION);
-        }
-        this.sessions.set(s.id, {
-          ...s,
-          created: new Date(s.created),
-          lastActivity: s.lastActivity ? new Date(s.lastActivity) : new Date(s.created),
-          status: s.status === 'interrupted' ? 'interrupted' : 'idle',
-          process: null,
-          team: s.team || null,
-          contextTokens: s.contextTokens || 0,
-          tokensUsed: s.tokensUsed || 0,
-          manuallyRenamed: !!s.manuallyRenamed,
-          autoTitled: !!s.autoTitled,
-          deploy_marker: s.deploy_marker || null,
-          wrappedAt: s.wrappedAt || null,
-          peerSessionId: s.peerSessionId || null,
-          _resumeAttempts: s._resumeAttempts || 0,
-          // Fleet numbering (FLIP 2026-07-20): restore the stamped ticket.
-          agentType: s.agentType || null,
-          agentNumber: (typeof s.agentNumber === 'number') ? s.agentNumber : null,
-          // Fix B: restore the editable label suffix.
-          agentLabel: s.agentLabel || null,
-          // Fix A: seal-on-load. The one-claim-per-lifetime latch (Fix 1) is
-          // restored; additionally, ANY session that already carries a number
-          // (agentType + agentNumber) is force-sealed here even if a pre-latch
-          // save left _fleetStamped=false (e.g. abccaa15: number 45). A sealed
-          // session can NEVER re-claim, so its number can never be bumped on a
-          // restart — the number is minted exactly once, for life.
-          _fleetStamped: !!s._fleetStamped || (!!s.agentType && typeof s.agentNumber === 'number'),
-        });
-        // [12/11/2026 ] la coda dei messaggi del proprietario salvata da _serializeAll torna in coda, non nella sessione
-        const caricata = this.sessions.get(s.id);
-        delete caricata.attesa;
-        if (Array.isArray(s.attesa) && s.attesa.length) {
-          this._waitingMessages.set(s.id, s.attesa.filter((x) => x && typeof x.content === 'string')
-            .map((x) => ({ content: x.content, attachments: Array.isArray(x.attachments) ? x.attachments : [], nonce: x.nonce || null })));
-          console.log(`[SESSION] ${String(s.id).slice(0, 8)}: ${s.attesa.length} messaggi dell'utente in coda ripresi dopo il riavvio`);
-        }
-      }
-    } catch (err) {
-      console.error('[SESSION] Load error:', err.message);
-    }
-  }
-
-  _serialize(session) {
-    return {
-      id: session.id,
-      title: session.title,
-      status: session.process ? 'busy' : session.status,
-      created: session.created,
-      lastActivity: session.lastActivity,
-      lastMessage: session.lastMessage,
-      history: session.history,
-      // Model shown on the session card. A session that never spawned yet gets
-      // the CURRENT default (resolved fresh, so a /model change shows up on new
-      // cards without a restart) — never empty.
-      model: session.model || resolveModelChain()[0],
-      team: session.team || null,
-      contextTokens: session.contextTokens || 0,
-      deploy_marker: session.deploy_marker || null,
-      // Fleet numbering (FLIP 2026-07-20): ship the stamped ticket to the client
-      // so fleetDisplayName reads it off the session (no counter race). null on
-      // non-fleet sessions.
-      agentType: session.agentType || null,
-      agentNumber: (typeof session.agentNumber === 'number') ? session.agentNumber : null,
-      // Fix B: ship the editable label so the client renders "TYPE N [label]"
-      // with the number always intact. manuallyRenamed lets the client know a
-      // fleet card carries a user label.
-      agentLabel: session.agentLabel || null,
-      manuallyRenamed: !!session.manuallyRenamed,
-      // Expose the hidden flag so the client filters Father's children out of the
-      // sidebar.
-      hidden: !!session.hidden,
-      // [2026-09-30] Lavori in background ancora vivi nel motore SDK: la card
-      // dice «sta lavorando» anche a turno chiuso, finché non tornano.
-      backgroundTasks: USE_SDK_ENGINE ? require('./sdk-engine').backgroundTaskCount(session.id) : 0,
-      // [17/10/2026] Quali lavori, e se il turno li sta solo aspettando.
-      ...(() => {
-        if (!USE_SDK_ENGINE) return { backgroundTaskList: [], backgroundWaiting: false, backgroundStopped: 0 };
-        const i = require('./sdk-engine').backgroundInfo(session.id);
-        // [29/10/2026] + quanti aiutanti sono stati fermati: la card lo dice.
-        return { backgroundTaskList: i.tasks, backgroundWaiting: i.waiting, backgroundStopped: i.stopped || 0 };
-      })(),
-      // [11/10/2026] Quando il proprietario l'ha letta l'ultima volta (ms, o null).
-      readAt: session.readAt || null,
-    };
-  }
-
   // [11/10/2026] Un apparecchio ha aperto/letto la sessione (session_read).
   // Salvato su disco: un telefono ucciso da Samsung lo scopre al ritorno e
   // toglie la notifica che non aspetta più nessuno. Sessione assente = niente.
@@ -1743,7 +742,7 @@ class SessionManager {
     return true;
   }
 
-  // CHIP MODELLO (2026-08-16): re-pin an open session (special agents included) to a
+  // CHIP MODELLO (2026-08-16): re-pin an open session (Director included) to a
   // new model, effective from its NEXT message. No live process is touched here
   // — and none needs to be: the CLI path spawns per turn with --model = pin,
   // and the SDK path compares the warm session's model at startTurn and
@@ -1756,6 +755,9 @@ class SessionManager {
     const m = String(model || '').trim();
     if (!m) throw new Error('Model required');
     session.pinnedModel = m;
+    // #vv34: an exact version stays that version — no fallback ladder
+    // (resolveModelChain { esatto }). A bare family keeps following the newest.
+    session.pinEsatto = !MODEL_FAMILIES.includes(m.toLowerCase());
     // FAMIGLIE (round #4/#5): the pin may be a bare family ('fable', 'opus') —
     // resolve it to the PRECISE newest id NOW so chip/card read a real version
     // immediately (round #5, 1a: click Opus → "Opus 5" at once, not "Opus" then
@@ -1799,7 +801,23 @@ class SessionManager {
   }
 }
 
-// [12/11/2026 ] Al riavvio a turno in corso il messaggio del proprietario è GIÀ nella conversazione del modello (letto
+// I metodi delle altre parti, attaccati come se fossero scritti nella classe: stessi
+// descrittori (non enumerabili, scrivibili), stesso prototipo; un nome doppio ferma l'avvio.
+for (const parte of [
+  require('./session-manager-cestino'),
+  require('./session-manager-invio'),
+  require('./session-manager-disco'),
+]) {
+  for (const nome of Object.getOwnPropertyNames(parte.prototype)) {
+    if (nome === 'constructor') continue;
+    if (Object.prototype.hasOwnProperty.call(SessionManager.prototype, nome)) {
+      throw new Error(`session-manager: metodo doppio «${nome}»`);
+    }
+    Object.defineProperty(SessionManager.prototype, nome, Object.getOwnPropertyDescriptor(parte.prototype, nome));
+  }
+}
+
+// [12/11/2026 #r3dp] Al riavvio a turno in corso il messaggio del proprietario è GIÀ nella conversazione del modello (letto
 // prima del riavvio, o piegato nel turno): rimandarlo nudo lo faceva sembrare un doppione (10/11 21:09, sessione
 // bc99ff5d). Riparte lo stesso testo con una riga che lo dice; se il modello non l'aveva ancora letto, lo legge ora.
 function ripresaDopoRiavvio(text) {
@@ -1807,9 +825,13 @@ function ripresaDopoRiavvio(text) {
   if (t.startsWith(RIPRESA_TESTA)) return t;
   return RIPRESA_TESTA + '\n\n' + t;
 }
-const RIPRESA_TESTA = '[Server restart: the server restarted while you were working on this message from the user. It is the SAME message '
+const RIPRESA_TESTA = '[Server restart: the server restarted while you were working on this message from ' + proprietario.testo + '. It is the SAME message '
   + 'already in this conversation, not a new one and not a repeat: do not start over and do not mention a repeat. Check what '
-  + 'you had already done and continue from where you were cut off; if you had not started on it yet, answer it now.]';
+  + 'you had already done and continue from where you were cut off; if you had not started on it yet, answer it now. '
+  // [24/12/2026 #ggs8] the helpers cut by the restart keep their transcript: resumed, they reread it from the cache
+  // (measured 24/12: 17 of 27 were resumed, the rest relaunched from zero or left)
+  + 'Helpers (agents) the restart cut off are not lost: resume each one you still need by sending a message to its id with '
+  + 'SendMessage, never launch it again from zero, and tell it to check whether its last command had already finished before redoing it.]';
 SessionManager.ripresaDopoRiavvio = ripresaDopoRiavvio;
 
 module.exports = { SessionManager, TRASH_DIR };

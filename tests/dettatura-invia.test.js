@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// [10/11/2026 ] Dettatura, «Invia mentre registri»: Invia durante
+// [10/11/2026 #q8fs] Dettatura, «Invia mentre registri» (il proprietario): Invia durante
 // la presa = l'audio si trascrive e parte da solo nella sessione dove la presa
 // è cominciata, anche se il proprietario esce o chiude l'app; il microfono resta com'era.
 // Il caso da non perdere: app chiusa prima che il testo arrivi → il messaggio
@@ -210,9 +210,9 @@ const parametro = (url, k) => new URL('http://x' + url).searchParams.get(k);
       trascrivi: () => { s.trascritte++; return new Promise((r) => { s.whisper = r; }); },
       leggiRisultato: (id) => s.risultati.get(id) || null,
       scriviRisultato: (id, text, extra) => { s.risultati.set(id, Object.assign({}, extra, { text })); return true; },
-      consegna: (sid, testo, nonce) => {
+      consegna: (sid, testo, nonce, allegati) => {
         if (s.visti.has(sid + ':' + nonce)) return 'doppione';
-        s.visti.add(sid + ':' + nonce); s.consegne.push({ sid, testo, nonce }); return 'mandato';
+        s.visti.add(sid + ':' + nonce); s.consegne.push({ sid, testo, nonce, allegati }); return 'mandato';
       },
       conservaClip: (f) => { s.tenuti.push(f); return '/salvata'; },
       rimuovi: (f) => s.tolti.push(f),
@@ -255,7 +255,7 @@ const parametro = (url, k) => new URL('http://x' + url).searchParams.get(k);
     const manager = {
       sessions: new Map([['S1', { history: [], manuallyRenamed: true }]]),
       isSessionBusy: () => false,
-      sendMessage: (sid, c, a, o) => { mandati.push({ sid, c, nonce: o && o.nonce }); return { process: {} }; },
+      sendMessage: (sid, c, a, o) => { mandati.push({ sid, c, a, nonce: o && o.nonce }); return { process: {} }; },
     };
     const h = setup({ on() {} }, {
       manager, isTokenValid: () => true,
@@ -272,8 +272,81 @@ const parametro = (url, k) => new URL('http://x' + url).searchParams.get(k);
     ok(eco.some((e) => e.data.type === 'user_message' && e.sid === 'S1' && !(e.opz && e.opz.exclude)),
       'H. la bolla arriva a ogni telefono aperto su S1');
     ok(h.consegnaDalServer('S7', 'x', 'dict-c2') === 'sessione-sparita' && mandati.length === 1, 'H. sessione sparita: nessun messaggio');
+    const att = [{ path: '/att/S1/a.png', name: 'a.png' }];
+    ok(h.consegnaDalServer('S1', 'con foto', 'dict-c3', att) === 'mandato' && mandati[1] && mandati[1].a === att,
+      'H. #x85t gli screenshot arrivano a Claude col messaggio');
   });
 
+  // ---- I: #x85t — gli screenshot nel campo partono col vocale ----
+  function campoAllegati(p, voci) {
+    const st = { campo: voci.slice(), caricati: [], sganciati: [], rimessi: [] };
+    p.win.prendiAllegati = () => { const x = st.campo; st.campo = []; return x; };
+    p.win.rimettiAllegati = (l, rif) => { st.rimessi.push({ l, rif }); st.campo = st.campo.concat(l); };
+    p.win.resolveAttachmentBlob = (v) => Promise.resolve(v.blob || v);
+    p.win.uploadAttachments = (sid, l) => { st.caricati.push({ sid, nome: l[0].name });
+      return Promise.resolve([{ path: '/att/' + sid + '/' + l[0].name, name: l[0].name, mime: 'image/png', size: 3 }]); };
+    p.win.sganciaAllegati = (paths) => st.sganciati.push(...paths);
+    return st;
+  }
+  await blocco('I', async () => {
+    const idb = nuovoIdb();
+    const p = apri({ idb, rispondi: (u, o) => (o.method === 'POST' ? { status: 202, json: {} } : { status: 404 }) });
+    const st = campoAllegati(p, [
+      { name: 'gia.png', _ref: { path: '/att/S1/gia.png', name: 'gia.png', mime: 'image/png', size: 9 } },
+      { name: 'nuovo.png', blob: new Blob(['abc'], { type: 'image/png' }) },
+    ]);
+    await pausa();
+    p.tocca(p.els['mic-btn']); await pausa();
+    p.tocca(p.els['send-btn-new']); await pausa(20);
+    const P = post(p.fatto);
+    ok(P.length === 1, 'I. un solo caricamento del vocale');
+    ok(st.campo.length === 0, 'I. gli allegati lasciano il campo (niente doppio invio a mano)');
+    ok(st.caricati.length === 1 && st.caricati[0].nome === 'nuovo.png' && st.caricati[0].sid === 'S1',
+      'I. solo lo screenshot non ancora sul PC si carica, nella sessione S1');
+    let att = null; try { att = JSON.parse(P[0].opts.body.campi.attachments); } catch (e) {}
+    ok(Array.isArray(att) && att.length === 2 && att[0].path === '/att/S1/gia.png' && att[1].path === '/att/S1/nuovo.png',
+      'I. il vocale porta con sé tutti e due gli screenshot, in ordine');
+    ok(st.rimessi.length === 0, 'I. niente torna nel campo quando l\'audio parte');
+    p.win.fetch = ((orig) => (url, o) => (/\/result\//.test(url)
+      ? Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ status: 'done', text: 'guarda', sent: true }) })
+      : orig(url, o)))(p.win.fetch);
+    p.scorri(); await pausa(12);
+    ok(st.sganciati.length === 2, 'I. consegnato: il PC non tiene più da parte gli screenshot (sono nella storia)');
+  });
+
+  // ---- J: niente audio → testo e screenshot tornano nel campo ----
+  await blocco('J', async () => {
+    const p = apri({ idb: nuovoIdb(), rispondi: () => ({ status: 202, json: {} }) });
+    const st = campoAllegati(p, [{ name: 'a.png', blob: new Blob(['x']) }]);
+    p.win.Capacitor.Plugins.VoiceRecorder.stopRecording = () => Promise.resolve({ value: { recordDataBase64: '', msDuration: 0 } });
+    await pausa();
+    p.els['message-input'].value = 'Nota:';
+    p.tocca(p.els['mic-btn']); await pausa();
+    p.tocca(p.els['send-btn-new']); await pausa(12);
+    ok(post(p.fatto).length === 0, 'J. senza audio non parte niente');
+    ok(st.campo.length === 1 && st.campo[0].name === 'a.png', 'J. lo screenshot torna nel campo');
+    ok(p.els['message-input'].value === 'Nota:', 'J. e anche il testo');
+  });
+
+  // ---- K: il server consegna gli allegati col testo, una volta ----
+  await blocco('K', async () => {
+    const s = server();
+    const all = [{ path: '/att/S1/a.png', name: 'a.png', mime: 'image/png' }];
+    const r = s.mod.accetta({ clipId: 'call001', sessionId: 'S1', prefisso: '', file: '/t/k', allegati: all });
+    s.whisper({ ok: true, text: 'guarda qui' });
+    await r.fine;
+    ok(s.consegne.length === 1 && JSON.stringify(s.consegne[0].allegati) === JSON.stringify(all), 'K. il messaggio porta gli screenshot');
+    ok(JSON.stringify(s.risultati.get('call001').allegati) === JSON.stringify(all), 'K. il risultato li ricorda (ricarica dopo la fine)');
+    const r2 = s.mod.accetta({ clipId: 'cvuoto1', sessionId: 'S1', prefisso: '', file: '/t/v', allegati: all });
+    s.whisper({ ok: true, text: '' });
+    await r2.fine;
+    ok(s.consegne.length === 2 && s.consegne[1].testo === '', 'K. voce muta ma screenshot presenti: si manda lo stesso');
+    const { allegatiSicuri } = require(path.join(ROOT, 'server/dettatura-invio.js'));
+    const dentro = allegatiSicuri(JSON.stringify([{ path: '/att/S1/a.png', name: 'a.png' }, { path: '/etc/passwd' },
+      { path: '/att/../etc/shadow' }, 'x', null]), '/att');
+    ok(dentro.length === 1 && dentro[0].path === '/att/S1/a.png', 'K. solo file dentro la cartella degli allegati (fuori, ../ e spazzatura scartati)');
+    ok(allegatiSicuri('{rotto', '/att').length === 0 && allegatiSicuri(undefined, '/att').length === 0, 'K. campo rotto o assente: nessun allegato');
+  });
   console.log(`\n${pass} ok, ${fail} falliti`);
   process.exit(fail ? 1 : 0);
 })();

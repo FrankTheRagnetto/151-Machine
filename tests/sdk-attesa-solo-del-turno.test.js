@@ -1,6 +1,6 @@
 'use strict';
-// [17/10/2026] «Perché non chiudono i turni?». Misurato quel giorno su
-// due sessioni vere (pm2-out.log + transcript del CLI): un ciclo
+// [17/10/2026] «Perché non chiudono i turni?» (il proprietario). Misurato quel giorno su
+// INTRO OUTRO e AUDIT (pm2-out.log + transcript del CLI): un ciclo
 // d'attesa scritto con `pgrep -f` trovava sé stesso e non finiva mai; il CLI,
 // passati i 10 minuti, lo spostava in sottofondo; da lì OGNI turno della
 // sessione restava «in attesa del background» fino al tetto di 15 minuti.
@@ -95,13 +95,13 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     try {
       s = fakeSession('dddddddd-test');
       t = openTurn(s);
-      route(s, bg(['bscaduto1', 'ciclo infinito'], ['bvero0001', 'Run baseline test suite']));
+      route(s, bg(['bscaduto1', 'ciclo infinito'], ['bvero0001', 'Run baseline Project X test suite']));
       route(s, movedBack('bscaduto1'));
       route(s, result);
     } finally { console.log = orig; }
     check(!t._closed && t.isIdleHold(), '(2b) un lavoro vero del turno: il messaggio aspetta lui');
     const line = logs.find((l) => /in attesa del background/.test(l)) || '';
-    check(/bvero0001/.test(line) && /Run baseline test suite/.test(line), '(2b) il log dice quale lavoro aspetta: ' + JSON.stringify(line));
+    check(/bvero0001/.test(line) && /Run baseline Project X test suite/.test(line), '(2b) il log dice quale lavoro aspetta: ' + JSON.stringify(line));
     check(!/bscaduto1/.test(line), '(2b) e non nomina quello scaduto');
     route(s, bg(['bscaduto1', 'ciclo infinito']));     // finisce quello vero, lo scaduto resta vivo
     await tick(80);

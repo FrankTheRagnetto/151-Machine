@@ -14,7 +14,7 @@
  *    plugins/auto-skills) — fire-and-forget, off the live turn.
  *  - Drafts land OUTSIDE the repo (~/.151machine/auto-skills/) — NEVER in the
  *    live ~/.claude/commands/ set (a flaky auto-skill must not become a live
- *    command; Write there is blocked anyway). the owner reviews + promotes manually.
+ *    command; Write there is blocked anyway). The owner reviews + promotes manually.
  *  - GATED by the SKILLS_AUTO env flag. Unset = fully inert. Turn on exactly
  *    like MEMORY_AUTO: set SKILLS_AUTO=1 in ecosystem.linux.config.js, then
  *    `pm2 restart ecosystem.linux.config.js --only 151-machine`. Roll back =
@@ -120,8 +120,8 @@ function _jaccard(a, b) {
 
 /**
  * True only if the recent conversation shows genuine multi-step agent work.
- * tool_calls = sum of each assistant message's recorded tools[] (finishMessage
- * stores the distinct tools used that turn). agent_rounds = # assistant msgs.
+ * tool_calls = sum of the DISTINCT tools of each assistant message (tools[] holds
+ * every use since 22/12/2026 #k44g: counting uses would loosen this gate). agent_rounds = # assistant msgs.
  */
 function _passesGate(history) {
   if (!Array.isArray(history) || history.length < 2) return false;
@@ -130,7 +130,7 @@ function _passesGate(history) {
   for (const m of recent) {
     if (m && m.role === 'assistant') {
       rounds++;
-      if (Array.isArray(m.tools)) toolCalls += m.tools.length;
+      if (Array.isArray(m.tools)) toolCalls += new Set(m.tools).size;
     }
   }
   return toolCalls >= MIN_TOOL_CALLS || rounds >= MIN_AGENT_ROUNDS;
@@ -181,7 +181,7 @@ Return null for: plain Q&A, one-off chit-chat, failed/abandoned attempts, anythi
 
 If it IS worth saving, return ONLY a JSON object:
 {
-  "title": "short imperative name, e.g. 'Resync a music library after a yt-dlp fix'",
+  "title": "short imperative name, e.g. 'Resync a DJ library after a yt-dlp fix'",
   "problem": "one sentence: when to use this (the trigger situation)",
   "solution": "one sentence: how you know it worked (the verification)",
   "steps": ["concrete step 1", "step 2", "..."],

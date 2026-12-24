@@ -8,7 +8,7 @@
 // Cosa si prova qui, senza telefono e senza server:
 //   A. public/js/modalita.js eseguito in una sandbox: sale e scende da solo.
 //   B. Niente più relay col Pi (né 4003, né SOLO PI); niente gettoni nei log.
-//   C. Il grigio: main.css segue la modalità; le pillole «pc»/«pi» non tornano.
+//   C. Il grigio: il CSS della pagina segue la modalità; le pillole «pc»/«pi» non tornano.
 //   D. Il telefono (OfflineBridge.java): copia servita allo stesso indirizzo,
 //      /api 503 offline, file del telefono mai toccati, sonda col tetto,
 //      niente collegamenti alla scuola, niente segreti,
@@ -18,6 +18,8 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { cssPagina, jsPagina } = require('./fixtures/sorgenti'); // #98fa: CSS e JS della pagina, in ordine
+const { fileSessionManager } = require('./fixtures/session-manager-testo'); // #98fa: session-manager e le sue parti
 const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
@@ -136,7 +138,7 @@ t('A7 OFFLINE servita dal telefono → PC torna → si ricarica dal PC', async (
   assert.strictEqual(s.chiamate.reload, 1);
 });
 
-t('A8 il PC muto: grigio solo dopo 2 fallite E 12 s di silenzio', async () => {
+t('A8 il PC muto: grigio solo dopo 2 fallite E 12 s di silenzio (Starlink, il proprietario 07/11)', async () => {
   const s = sandbox();
   let ora = 1000000;
   s.ctx.Date = { now: () => ora };
@@ -146,7 +148,7 @@ t('A8 il PC muto: grigio solo dopo 2 fallite E 12 s di silenzio', async () => {
   assert.strictEqual(s.ctx.modalitaAttuale(), 'piena', 'una sola: niente grigio');
   ora += 5000;
   s.risposte.push('giu'); s.ctx.modalitaControlla('b'); await flush();
-  assert.strictEqual(s.ctx.modalitaAttuale(), 'piena', 'IL CASO VERO: due di fila in 5 s (buco Starlink) non è grigio');
+  assert.strictEqual(s.ctx.modalitaAttuale(), 'piena', 'IL CASO DEL PROPRIETARIO: due di fila in 5 s (buco Starlink) non è grigio');
   ora += 2000;
   s.risposte.push(H({ chatAvailable: true })); s.ctx.modalitaControlla('c'); await flush();
   ora += 11000;
@@ -160,7 +162,7 @@ t('A8 il PC muto: grigio solo dopo 2 fallite E 12 s di silenzio', async () => {
   assert.strictEqual(s.ctx.modalitaAttuale(), 'offline', '12 s dalla prima fallita: PC giù davvero');
 });
 
-t('A9 il PC tace ad app aperta → la pagina sveglia la sonda del telefono; a PC acceso mai; un riavvio annunciato ha 60 s ', async () => {
+t('A9 il PC tace ad app aperta → la pagina sveglia la sonda del telefono; a PC acceso mai; un riavvio annunciato ha 60 s (#qta7)', async () => {
   let sveglie = 0;
   const s = sandbox({ telefono: { piRaggiungibile: () => true, paginaDalTelefono: () => false, senzaRisposta: () => { sveglie++; } } });
   let ora = 1000000;
@@ -186,7 +188,7 @@ t('A10 risalita sotto i 30 s: fuori da PIENA si richiede ogni pochi secondi', ()
   assert.ok(m && Number(m[1]) <= 5000 && Number(m[2]) <= 5000);
 });
 
-t('A16 socket vivo → /api/health ogni 30 s, non ogni 5; socket muto o una fallita → di nuovo ogni 5 s (batteria, 10/11)', async () => {
+t('A16 socket vivo → /api/health ogni 30 s, non ogni 5; socket muto o una fallita → di nuovo ogni 5 s (batteria #txf3, 10/11)', async () => {
   const s = sandbox();
   let ora = 1000000;
   s.ctx.Date = { now: () => ora };
@@ -229,7 +231,7 @@ t('A11 modalita.js è caricato dalla pagina, dopo ws.js; nessuna scritta-chip in
   const html = leggi('public/index.html');
   const iWs = html.indexOf('src="js/ws.js"'), iMod = html.indexOf('src="js/modalita.js"');
   assert.ok(iWs > 0 && iMod > iWs);
-  assert.ok(!/modalita-chip/.test(leggi('public/js/modalita.js') + leggi('public/css/main.css')), 'nessuna scritta-chip in testata');
+  assert.ok(!/modalita-chip/.test(leggi('public/js/modalita.js') + cssPagina()), 'nessuna scritta-chip in testata');
 });
 
 t('A12 OFFLINE: la casa dice «PC not reachable» e non apre niente da sola (12/10)', async () => {
@@ -238,17 +240,17 @@ t('A12 OFFLINE: la casa dice «PC not reachable» e non apre niente da sola (12/
   assert.strictEqual(s.ctx.modalitaAttuale(), 'offline');
   const src = leggi('public/js/modalita.js');
   assert.ok(/PC not reachable/.test(src));
-  assert.ok(!/apriEntertainment|openEntertainment|PORTALI|\.apri\(/.test(src), 'niente intrattenimento né siti esterni');
+  assert.ok(!/apriEntertainment|openEntertainment|PORTALI|\.apri\(/.test(src), 'niente intrattenimento né siti della scuola');
 });
 
 t('A13 mai chiusi fuori: offline toglie la pagina della password e nasconde le chat senza accesso', () => {
   const src = leggi('public/js/modalita.js');
   assert.ok(/nuovo === OFFLINE\) \{[\s\S]{0,500}lo\.classList\.add\('hidden'\)/.test(src));
-  assert.ok(/data-senza-accesso/.test(src) && /html\[data-senza-accesso="si"\] #messages/.test(leggi('public/css/main.css')));
+  assert.ok(/data-senza-accesso/.test(src) && /html\[data-senza-accesso="si"\] #messages/.test(cssPagina()));
 });
 
 t('A14 a PC spento si leggono TUTTE le sessioni: archivio IndexedDB scritto a ogni elenco, letto nel ripiego', () => {
-  const core = leggi('public/js/core.js'), ses = leggi('public/js/sessions.js');
+  const core = leggi('public/js/core.js'), ses = jsPagina();
   assert.ok(/function archiviaSessioni\(lista\)/.test(core) && /indexedDB\.open\(ARCHIVIO_DB/.test(core));
   assert.ok(/window\.cacheSessionList\(lista\);\s*\/\/[^\n]*\n\s*try \{ window\.archiviaSessioni\(lista\)/.test(ses), 'scritto quando l\'elenco arriva');
   assert.ok(/var COPIA_DOPO_MS = 2500;/.test(ses) && /Promise\.race\(\[server, tardi\]\)/.test(ses), 'mai vuota: la copia del telefono dopo 2,5 s');
@@ -257,7 +259,7 @@ t('A14 a PC spento si leggono TUTTE le sessioni: archivio IndexedDB scritto a og
 });
 
 t('A15 /api 503 offline (copia del telefono) → api() lo alza; il server non finge più un «PC spento» (12/10)', () => {
-  assert.ok(!/pcOffline: true/.test(leggi('server/index.js')), 'nessun 503 pcOffline: era il Pi');
+  assert.ok(!/pcOffline: true/.test(require('./fixtures/server-testo').serverTesto()), 'nessun 503 pcOffline: era il Pi');
   assert.ok(/res\.status === 503 && parsed && \(parsed\.offline === true \|\| parsed\.pcOffline === true\)\) throw/.test(leggi('public/js/core.js')));
 });
 
@@ -284,19 +286,19 @@ t('A17 riavvio annunciato (4100) sul telefono: niente «offline» nel frattempo'
 t('B1 la Machine non parla più col Pi: niente peer-relay, niente /api/relay, niente proxy di /ws, niente 4003', () => {
   assert.ok(!fs.existsSync(path.join(ROOT, 'server', 'peer-relay.js')), 'server/peer-relay.js tolto');
   const vivo = (f) => leggi(f).replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '');
-  const idx = vivo('server/index.js');
+  const idx = require('./fixtures/server-testo').serverTesto().replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '');
   assert.ok(!/require\(['"]\.\/peer-relay['"]\)|getPeerRelay|_proxyWss|_socketVersoPc/.test(idx), 'index.js senza relay');
   assert.ok(!/app\.(get|post|use)\(['"]\/api\/relay/.test(idx), 'niente rotte /api/relay/*');
   assert.ok(!/4003|solo-pi/.test(idx), 'il server non chiude più con 4003');
-  assert.ok(!/PeerProc|peer-relay/.test(vivo('server/session-manager.js')), 'session-manager senza PeerProc');
+  assert.ok(!/PeerProc|peer-relay/.test(fileSessionManager().map(vivo).join('\n')), 'session-manager senza PeerProc');
   const ws = vivo('public/js/ws.js'), mod = vivo('public/js/modalita.js');
   assert.ok(!/4003|modalitaSoloPi/.test(ws), 'ws.js senza 4003');
   assert.ok(!/SOLO_PI|soloPi|modalitaSoloPi|solo-pi-nota/.test(mod), 'modalita.js senza SOLO PI');
-  assert.ok(!/soloPi|solo-pi-nota/.test(leggi('public/css/main.css').replace(/\/\*[\s\S]*?\*\//g, '')), 'main.css senza SOLO PI');
+  assert.ok(!/soloPi|solo-pi-nota/.test(cssPagina().replace(/\/\*[\s\S]*?\*\//g, '')), 'CSS della pagina senza SOLO PI');
 });
 
 t('B2 /api/health non parla più del peer', () => {
-  const src = leggi('server/index.js');
+  const src = require('./fixtures/server-testo').serverTesto();
   const i = src.indexOf("app.get('/api/health'");
   const tratto = src.slice(i, src.indexOf('\n});', i));
   assert.ok(i > 0 && /chatAvailable: cliAvailable,/.test(tratto));
@@ -305,7 +307,7 @@ t('B2 /api/health non parla più del peer', () => {
 
 // B5 (/hack, 07/10/2026: tre «annulla» sull'impronta aprivano l'app col gettone
 // di prima) tolta il 12/11/2026: l'impronta e il suo ripiego sulla password non
-// esistono più. Si entra solo con la parola; tests/senza-impronta.test.js.
+// esistono più (il proprietario). Si entra solo con la parola; tests/senza-impronta.test.js.
 
 t('B6 /hack: gettone rifiutato (401) → le chat copiate sul telefono se ne vanno', () => {
   const core = leggi('public/js/core.js');
@@ -319,7 +321,7 @@ t('B6 /hack: gettone rifiutato (401) → le chat copiate sul telefono se ne vann
 });
 
 // ─── C. Il grigio; le pillole «pc»/«pi» non tornano ─────────────────────────
-t('C1 niente pillole «pc»/«pi» né bottone Raspberry', () => {
+t('C1 niente pillole «pc»/«pi» né bottone Raspberry (il proprietario 16/10, il Pi si stacca)', () => {
   const src = leggi('public/js/topbar.js');
   assert.ok(!/data-k="(server|rpi)"/.test(src), 'nessuna pillola pc/pi nella barra');
   assert.ok(!/function poll(Server|Raspberry)\(/.test(src), 'nessuno chiede più lo stato di pc/pi');
@@ -328,7 +330,7 @@ t('C1 niente pillole «pc»/«pi» né bottone Raspberry', () => {
 });
 
 t('C2 OFFLINE: grigio tutto, nessuna eccezione (12/10)', () => {
-  const css = leggi('public/css/main.css');
+  const css = cssPagina();
   assert.ok(css.includes('html[data-modalita="offline"] .apps-card {'));
   assert.ok(!/plugin-id="entertainment"|casa-niente-rete|apps-group-school/.test(css));
   for (const id of ['#session-list', '#messages', '#input-area']) assert.ok(css.includes('html[data-modalita="offline"] ' + id), id);
@@ -337,7 +339,7 @@ t('C2 OFFLINE: grigio tutto, nessuna eccezione (12/10)', () => {
 t('C3 il bottone «New Session» che si spegne è quello VERO (#all-teams-btn, non il fantasma #new-session-btn)', () => {
   // Fino al 12/10 main.css e init.js nascondevano #new-session-btn, che non
   // esiste dal 14/04: in SOLO PI (tolta il 12/10) il bottone restava acceso.
-  const css = leggi('public/css/main.css'), html = leggi('public/index.html'), init = leggi('public/js/init.js');
+  const css = cssPagina(), html = leggi('public/index.html'), init = leggi('public/js/init.js');
   assert.ok(/<button id="all-teams-btn"/.test(html), 'il bottone è in pagina');
   assert.ok(!/#new-session-btn\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), 'nessuna regola sul fantasma');
   assert.ok(!/getElementById\('new-session-btn'\)/.test(init), 'init.js non cerca il fantasma');
@@ -364,7 +366,7 @@ t('D1 Pi giù → la STESSA app dalla copia nell\'APK, /api 503 offline, file de
 
 t('D2 la sonda ha un tetto vero (DNS compreso) e parte a ogni cambio di rete', () => {
   const src = BRIDGE();
-  // La scadenza è quella della sonda in volo, uguale per chi si accoda.
+  // [01/12/2026 #ta01] Il tetto è la scadenza della sonda in volo, uguale per chi si accoda.
   assert.ok(/SONDA_MS = 2500/.test(src) && /new Volo\(System\.currentTimeMillis\(\) \+ SONDA_MS\)/.test(src)
     && /v\.f\.get\(Math\.max\(1, v\.fine - System\.currentTimeMillis\(\)\), TimeUnit\.MILLISECONDS\)/.test(src));
   assert.ok(/registerDefaultNetworkCallback/.test(src));
@@ -414,23 +416,37 @@ t('D10 la copia offline dei plugin arriva DAVVERO nell\'APK (cap sync la cancell
   // l'APK nuova arriva per link, non dal server.
 });
 
-t('D11 niente aggiornamento dentro l\'app: la pagina non chiede versioni e non chiama AndroidUpdater, il server non serve l\'APK', () => {
+t('D11 niente aggiornamento dentro l\'app (il proprietario 12/10): la pagina non chiede versioni e non chiama AndroidUpdater, il server non serve l\'APK', () => {
   const pagina = ['auth.js', 'init.js'].map((f) => leggi('public/js/' + f)).join('\n');
   assert.ok(!/AndroidUpdater|checkForAppUpdate|\/api\/app-version|\/api\/download-apk/.test(pagina));
-  const server = leggi('server/index.js');
+  const server = require('./fixtures/server-testo').serverTesto();
   assert.ok(!/\/api\/app-version|\/api\/download-apk|'\/app-version'|'\/download-apk'/.test(server));
   assert.ok(!fs.existsSync(path.join(ROOT, 'app-version.json')) && !fs.existsSync(path.join(ROOT, 'tools', 'publish-apk.sh')));
 });
 
 t('D8 MainActivity accende il servitore e lo segue in primo piano/sfondo', () => {
   const main = leggi(JAVA + 'MainActivity.java');
-  // [01/12/2026] La sonda parte PRIMA di super.onCreate, il client dopo.
+  // [01/12/2026 #ta01] La sonda parte PRIMA di super.onCreate, il client dopo.
   assert.ok(/offline = new OfflineBridge\(this, urlPc, urlRiserva, scelta\);\s*offline\.sondaSubito\(\);\s*super\.onCreate\(savedInstanceState\);\s*offline\.installa\(getBridge\(\)\);/.test(main));
   assert.ok(/offline\.onResume\(\)/.test(main) && /offline\.onPause\(\)/.test(main));
 });
 
+t('D8b la prima pagina passa dal nostro client e la sonda non si accatasta (#ta01, tablet 01/12)', () => {
+  const src = BRIDGE();
+  // Capacitor chiede la prima pagina dentro super.onCreate col suo client: sul
+  // tablet scappava alla copia (schermo vuoto >1 min col PC irraggiungibile).
+  const ins = src.slice(src.indexOf('void installa(Bridge bridge)'), src.indexOf('void onResume()'));
+  assert.ok(ins.indexOf('setWebViewClient(new ClientConCopia') !== -1, 'installa monta il client');
+  assert.ok(ins.indexOf('setWebViewClient(new ClientConCopia') < ins.indexOf('wv.stopLoading();'), 'prima il client, poi si ferma la pagina di Capacitor');
+  assert.ok(/wv\.stopLoading\(\);\s*wv\.loadUrl\(/.test(ins), 'e la si richiede col client nostro');
+  // Una sola sonda in volo; l'esito contato una volta; niente cancel che non ferma niente.
+  assert.ok(/private Volo inVolo/.test(src) && /contata\.compareAndSet\(false, true\)/.test(src), 'una sonda in volo, contata una volta');
+  assert.ok(/giudicata\.await\(/.test(src), 'chi si accoda legge piSu dopo il giudice');
+  assert.ok(!/\.cancel\(true\)/.test(src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')), 'niente f.cancel(true)');
+});
+
 t('B4 nessun log del server stampa un indirizzo con la sua query (?token=)', () => {
-  for (const f of ['server/index.js']) {
+  for (const f of require('./fixtures/server-testo').fileServer()) {
     const nudi = leggi(f).split('\n').filter((l) => /console\.(log|warn|error)\(/.test(l) && /req\.(originalUrl|url)\b/.test(l) && !/split\('\?'\)\[0\]/.test(l));
     assert.deepStrictEqual(nudi, [], f + ':\n' + nudi.join('\n'));
   }

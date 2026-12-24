@@ -5,6 +5,80 @@ window.ICON_COPY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" 
 window.ICON_CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
 window.ICON_SPEAKER = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
 
+// [10/11/2026 #sd69] Il tasto col sole (il proprietario): sotto ogni risposta di Claude, a
+// sinistra dell'altoparlante; un tocco manda quel messaggio al Director (il
+// server lo trova, o ne apre uno: server/al-director.js). Non c'è nelle
+// sessioni Director stesse. Prova: tests/al-director.test.js.
+window.ICON_SUN_SEND = (window.IC && window.IC.sun) || '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/></svg>';
+window.sessioneEDirector = function(sid) {
+  var s = (window.sessions || []).find(function(x) { return x && x.id === sid; });
+  return !!(s && s.agentType === 'Director');
+};
+window.makeDirectorBtn = function(getText) {
+  if (window.sessioneEDirector(window.activeSessionId)) return null;
+  var b = document.createElement('button');
+  b.className = 'director-btn';
+  b.innerHTML = window.ICON_SUN_SEND;
+  b.setAttribute('aria-label', 'Send to Director');
+  b.title = 'Send to Director';
+  var inVolo = false;
+  b.onclick = function(e) {
+    if (e) e.stopPropagation();
+    if (inVolo) return;
+    var testo = (getText() || '').trim();
+    if (!testo || !window.activeSessionId) return;
+    inVolo = true;
+    b.classList.add('sending');
+    if (typeof window.haptic === 'function') window.haptic(10);
+    var sid = window.activeSessionId;
+    var manda = function(scelta) {
+      return window.api('POST', '/director/forward', { sessionId: sid, text: testo, wrap: scelta });
+    };
+    manda(undefined)
+      .then(function(r) {
+        // [12/11/2026 #k593] È il wrap di questa sessione: prima di mandarlo, «la butto?».
+        // Chiuso il riquadro senza scegliere = non parte niente.
+        if (r && r.ask === 'wrap') return window.chiediButtaWrap().then(function(scelta) {
+          if (!scelta) { var e = new Error('cancelled'); e.annullato = true; throw e; }
+          return manda(scelta);
+        });
+        return r;
+      })
+      .then(function(r) {
+        b.classList.remove('sending');
+        b.classList.add('sent');
+        b.innerHTML = window.ICON_CHECK;
+        if (typeof window.showToast === 'function') {
+          window.showToast(r && r.deleted ? 'Sent to Director — session deleted'
+            : r && r.created ? 'Director opened — message sent' : 'Sent to Director', 'success');
+        }
+        setTimeout(function() { b.innerHTML = window.ICON_SUN_SEND; b.classList.remove('sent'); inVolo = false; }, 1500);
+      })
+      .catch(function(err) {
+        b.classList.remove('sending');
+        inVolo = false;
+        if (err && err.annullato) return;
+        if (typeof window.showToast === 'function') window.showToast('Not sent to Director: ' + ((err && err.message) || 'error'), 'error');
+      });
+  };
+  return b;
+};
+// Il riquadro del wrap: Promise di 'butta' | 'tieni' | null (chiuso senza scegliere).
+window.chiediButtaWrap = function() {
+  return new Promise(function(resolve) {
+    var fatto = false;
+    var fine = function(v) { if (!fatto) { fatto = true; resolve(v); } };
+    window.UI.showModal({
+      title: 'This is the wrap of this session',
+      bodyHtml: '<div class="ui-confirm-text">Send it to the Director and delete the session?</div>',
+      onClose: function() { fine(null); },
+      buttons: [
+        { label: 'Just send', variant: 'ghost', onClick: function() { fine('tieni'); } },
+        { label: 'Send and delete', variant: 'danger', onClick: function() { fine('butta'); } },
+      ],
+    });
+  });
+};
 window.ICON_STOP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>';
 
 // Returns Promise<boolean> — true ONLY when the text really landed on the
@@ -48,6 +122,18 @@ window.copyToClipboard = function(text) {
   }
 };
 
+// Green tick on a copy button for 1.5 s, then back to the copy icon. One place
+// for the message bubbles (here) and the trash transcript (sessioni-cestino.js).
+window.flashCopied = function(btn) {
+  if (!btn) return;
+  btn.innerHTML = window.ICON_CHECK || '\u2713';
+  btn.classList.add('copied');
+  setTimeout(function() {
+    btn.innerHTML = window.ICON_COPY || 'Copy';
+    btn.classList.remove('copied');
+  }, 1500);
+};
+
 // --- State vars (shared cross-file via window) ---
 window.streamingEl = null;
 window.streamingText = '';
@@ -58,9 +144,55 @@ window.getSessionById = function(sessionId) {
   return window.sessions.find(function(s) { return s.id === sessionId; }) || null;
 };
 
+// [22/11/2026 #nm2c] Chi parla (il proprietario): sopra le risposte il segno e il nome
+// della squadra, sopra i suoi messaggi «151 <nome>». La voce la decide il server
+// (server/chi-parla.js, nomi e segni da colori.json); qui solo si disegna.
+window.voceDi = function(sessionId) {
+  var s = window.getSessionById(sessionId || window.activeSessionId);
+  return (s && s.voce && s.voce.nome) ? s.voce : null;
+};
+window.rigaChiParla = function(role, voce) {
+  // #nm3n: il proprietario con lo stesso aspetto delle squadre (segno + nome, stessa misura).
+  if (role === 'user') return '<span class="msg-role msg-voce msg-utente"><span class="msg-voce-segno" aria-hidden="true">🌀</span><span class="msg-voce-nome">' + (window.escapeHtml || escapeHtml)((window.proprietario && window.proprietario.aSchermo) || 'You') + '</span></span>';
+  if (role === 'comando') return '<span class="msg-role">PC</span>';
+  if (role === 'assistant' && voce && voce.nome) {
+    return '<span class="msg-role msg-voce" data-squadra="' + window.escapeHtml(voce.id || '') + '">' +
+      (voce.segno ? '<span class="msg-voce-segno" aria-hidden="true">' + window.escapeHtml(voce.segno) + '</span>' : '') +
+      '<span class="msg-voce-nome">' + window.escapeHtml(voce.nome) + '</span></span>';
+  }
+  // Server di prima del 22/11 (nessuna voce): resta il nome di prima.
+  return '<span class="msg-role">' + (role === 'assistant' ? 'Claude' : window.escapeHtml(String(role || ''))) + '</span>';
+};
+// Cambia la voce su una bolla già disegnata (la squadra cambia a metà turno).
+window.mettiVoce = function(el, voce) {
+  if (!el || !voce || !voce.nome) return;
+  var r = el.querySelector(':scope > .msg-meta > .msg-role');
+  if (!r) return;
+  var t = document.createElement('span');
+  t.innerHTML = window.rigaChiParla('assistant', voce);
+  r.replaceWith(t.firstChild);
+};
+
+// [22/11/2026 #nm3n] Il proprietario ha rinominato la sessione aperta: le etichette delle
+// risposte già disegnate prendono il nome nuovo, senza riaprirla. `dto` è la
+// sessione come la rende il server dopo il PATCH (history con la voce di ogni
+// risposta, voce della sessione).
+window.rinominaVoci = function(dto) {
+  if (!dto || !window.messagesEl) return;
+  var voci = (dto.history || []).filter(function(e) { return e && e.role === 'assistant' && e.voce; })
+    .map(function(e) { return e.voce; });
+  var bolle = window.messagesEl.querySelectorAll('.message.assistant:not(.streaming)');
+  for (var i = 0; i < bolle.length; i++) {
+    // Storia e schermo allineati dalla fine (lo schermo può averne di meno).
+    var v = voci.length >= bolle.length ? voci[voci.length - bolle.length + i] : dto.voce;
+    window.mettiVoce(bolle[i], v);
+  }
+  if (window.streamingEl && dto.voce) window.mettiVoce(window.streamingEl, dto.voce);
+};
+
 // Strip harness interruption markers from user bubbles at render time.
 // input.js wraps user interjections with [INTERRUPTION: ...] / [Take note ...]
-// so the server-side Claude CLI gets context. the owner should never see these
+// so the server-side Claude CLI gets context. The owner should never see these
 // scaffolding markers in his own messages — strip them before display/copy.
 window.stripInterruptionMarkers = function(content) {
   if (content == null) return '';
@@ -70,6 +202,9 @@ window.stripInterruptionMarkers = function(content) {
   out = out.replace(/^\s*\[INTERRUPTION:[\s\S]*?\]\s*\n*/, '');
   // Trailing [Take note ...] / [...continue accordingly.] footer.
   out = out.replace(/\n*\s*\[Take note[\s\S]*?\]\s*$/, '');
+  // [22/12/2026 #k44g] Il tasto rosso (input.js) manda a Claude un testo di servizio: non è
+  // un messaggio del proprietario, non si disegna mai (né dal vivo né dalle chat già salvate).
+  out = out.replace(/^\s*\[The user manually stopped your response\.[^\]]*\]\s*$/, '');
   return out.trim();
 };
 
@@ -115,7 +250,13 @@ function formatRelativeTime(date) {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-window.appendMessage = function(role, content, timestamp, animate, attachments) {
+// #k44g: copia fallita = lo dice (prima niente ✓ e basta, e il proprietario incollava la cosa vecchia).
+function esitoCopia(ok, btn) {
+  if (ok) window.flashCopied(btn);
+  else if (typeof window.showToast === 'function') window.showToast('Not copied — try again', 'error');
+}
+
+window.appendMessage = function(role, content, timestamp, animate, attachments, voce) {
   const div = document.createElement('div');
   div.className = 'message ' + role;
   if (animate !== false) div.classList.add('new-msg');
@@ -128,16 +269,18 @@ window.appendMessage = function(role, content, timestamp, animate, attachments) 
     displayContent = window.stripInterruptionMarkers(content);
   }
   if (typeof window.computeMsgKey === 'function') {
-    div.dataset.msgKey = window.computeMsgKey({ role: role, content: content });
+    div.dataset.msgKey = window.chiaveBolla({ role: role, content: content, attachments: attachments });
   }
 
   // Meta line (role label + timestamp)
   const meta = document.createElement('div');
   meta.className = 'msg-meta';
   // 'comando' = l'uscita di un «!comando» (server/comando-chat.js): la scrive il PC.
-  const roleLabel = role === 'user' ? 'You' : (role === 'comando' ? 'PC' : 'Claude');
+  // #nm2c: chi parla — «151 <nome>», «PC» o la squadra (voce della storia, o
+  // quella della sessione per una bolla nata adesso).
+  if (role === 'assistant' && !voce) voce = window.voceDi();
   const time = formatTime(timestamp ? new Date(timestamp) : new Date());
-  meta.innerHTML = '<span class="msg-role">' + roleLabel + '</span><span>' + time + '</span>';
+  meta.innerHTML = window.rigaChiParla(role, voce) + '<span class="msg-time">' + time + '</span>';
   div.appendChild(meta);
 
   // Attachment indicator — show "📎 name1, name2" when this message carried files.
@@ -170,23 +313,8 @@ window.appendMessage = function(role, content, timestamp, animate, attachments) 
     // [2026-10-09] Solo il VERO pezzo dei bottoni A/B diventa bottoni
     // (pezzo-bottoni.js): citato nel codice o nel testo resta visibile.
     const noOpts = _optParts.body;
-    const mockups = [];
-    const cleanContent = window.PezzoBottoni.mostraCitazioni(noOpts).replace(MOCKUP_RE, function(match, url, label) {
-      const id = 'mockup-' + mockups.length;
-      mockups.push({ id: id, url: url, label: label.trim() || 'Mockup' });
-      return '<div id="' + id + '"></div>';
-    });
     try {
-      body.innerHTML = DOMPurify.sanitize(marked.parse(cleanContent));
-      for (let i = 0; i < mockups.length; i++) {
-        const placeholder = body.querySelector('#' + mockups[i].id);
-        if (placeholder) {
-          placeholder.innerHTML =
-            '<div class="mockup-label">' + escapeHtml(mockups[i].label) + '</div>' +
-            '<iframe class="mockup-frame" src="' + escapeHtml(mockups[i].url) + '" sandbox="allow-scripts allow-same-origin" loading="lazy"></iframe>';
-        }
-      }
-      window.addCodeCopyButtons(body);
+      renderMockups(body, window.PezzoBottoni.mostraCitazioni(noOpts));
     } catch(e) {
       // marked/DOMPurify unavailable (offline shell / partial cache) — don't let
       // the whole history render throw and vanish the message.
@@ -212,13 +340,11 @@ window.appendMessage = function(role, content, timestamp, animate, attachments) 
   copyBtn.className = 'copy-btn';
   // Both roles use the glyph icon — the user bubble used to spell out the word
   // "Copy", which read as stray body text next to the message.
-  const copyIdleHTML = window.ICON_COPY;
-  const checkHTML = window.ICON_CHECK;
-  copyBtn.innerHTML = copyIdleHTML;
+  copyBtn.innerHTML = window.ICON_COPY;
   copyBtn.setAttribute('aria-label', 'Copy message');
   // For user messages, copy what's displayed (markers stripped) so clipboard
   // matches the bubble. For assistant, the text minus the real A/B block only.
-  // [08/11/2026] (2): _optParts esiste solo per le risposte di Claude.
+  // [08/11/2026] #k4vq (2): _optParts esiste solo per le risposte di Claude.
   // Prima ogni ruolo non-«user» leggeva _optParts.body: il messaggio «PC» di un
   // «!comando» lanciava, non nasceva mai e fermava il disegno della storia
   // (riaprendo la chat sparivano «PC» e la risposta). tests/bolla-pc.test.js
@@ -226,15 +352,7 @@ window.appendMessage = function(role, content, timestamp, animate, attachments) 
     ? _optParts.body
     : (displayContent || '');
   copyBtn.onclick = function() {
-    window.copyToClipboard(copyText || div.textContent).then(function(ok) {
-      if (!ok) return;
-      copyBtn.innerHTML = checkHTML;
-      copyBtn.classList.add('copied');
-      setTimeout(function() {
-        copyBtn.innerHTML = copyIdleHTML;
-        copyBtn.classList.remove('copied');
-      }, 1500);
-    });
+    window.copyToClipboard(copyText || div.textContent).then(function(ok) { esitoCopia(ok, copyBtn); });
   };
   div.appendChild(copyBtn);
 
@@ -248,6 +366,8 @@ window.appendMessage = function(role, content, timestamp, animate, attachments) 
       window.ttsSpeak(copyText || div.textContent, listenBtn);
     };
     div.appendChild(listenBtn);
+    var dirBtn = window.makeDirectorBtn(function() { return copyText || div.textContent; });
+    if (dirBtn) div.appendChild(dirBtn);
   }
 
   // Render options buttons for assistant messages (history)
@@ -266,23 +386,76 @@ window.appendMessage = function(role, content, timestamp, animate, attachments) 
   return div;
 };
 
-function markLastUserStatus(text, className) {
-  const msgs = messagesEl.querySelectorAll('.message.user');
-  if (msgs.length === 0) return;
-  const last = msgs[msgs.length - 1];
+// [22/12/2026 #k44g] nonce = di quale messaggio parla il server; senza, l'ultimo già partito
+// (uno ancora in attesa non è «consegnato» perché la risposta di prima scorre).
+function markLastUserStatus(text, className, nonce) {
+  const msgs = Array.from(messagesEl.querySelectorAll('.message.user'));
+  const last = (nonce && msgs.find(function(m) { return m.dataset.nonce === nonce; }))
+    || msgs.reverse().find(function(m) { return !m.dataset.attesa; });
+  if (!last) return;
   const status = last.querySelector('.msg-status');
   if (status) {
-    status.textContent = text;
+    // [13/12/2026 #vh13] Partita la risposta, la bolla viva lo dice già: la
+    // scritta («Working», «Delivered») era un secondo «Working» sopra il tasto copia.
+    status.textContent = className === 'delivered' ? '' : text;
     status.className = 'msg-status ' + className;
   }
 }
 
+// [22/12/2026 #k44g] La scritta sotto la bolla del proprietario dice il vero: in attesa finché il
+// messaggio sta nell'outbox senza essere partito, «Sent» quando è partito. L'avviso grigio è
+// uno solo e se ne va alla consegna.
+window.segnaBolla = function(el, nonce, inAttesa) {
+  if (!el) return;
+  if (nonce) el.dataset.nonce = nonce;
+  if (!inAttesa) return;
+  el.dataset.attesa = '1';
+  const st = el.querySelector('.msg-status');
+  if (st) { st.textContent = 'Waiting to send'; st.className = 'msg-status waiting'; }
+  messagesEl.querySelectorAll('.avviso-attesa').forEach(function(a) { a.remove(); });
+  window.appendMessage('system', 'Reconnecting — your message is saved and will be sent automatically.').classList.add('avviso-attesa');
+};
+// L'outbox è cambiato (ack o storia del server, core.js): chi ne è uscito è consegnato.
+window.segnaConsegnati = function() {
+  if (!messagesEl) return;
+  const inAttesa = {};
+  window.getPendingMessages().forEach(function(m) { if (m.nonce) inAttesa[m.nonce] = true; });
+  let restano = 0;
+  messagesEl.querySelectorAll('.message.user[data-attesa]').forEach(function(el) {
+    if (inAttesa[el.dataset.nonce]) { restano++; return; }
+    delete el.dataset.attesa;
+    const st = el.querySelector('.msg-status.waiting');
+    if (st) { st.textContent = 'Received'; st.className = 'msg-status received'; }
+  });
+  if (!restano) messagesEl.querySelectorAll('.avviso-attesa').forEach(function(a) { a.remove(); });
+};
+
 let _renderTimer = null;
 let _mdRenderTimer = null;
 let _lastMdRender = '';
+// [26/11/2026 #sy7c] Il testo già disegnato vale per UNA bolla: rinata la bolla
+// (chat riaperta, fotografia del server) con lo stesso testo, il confronto col
+// solo testo saltava il disegno e la bolla restava vuota sul telefono.
+let _lastMdEl = null;
+
+// [22/12/2026 #k44g] Il codice lungo che il proprietario ha aperto resta aperto quando la bolla si
+// ridisegna (a ogni pezzo e alla fine): si ricorda il suo posto fra i blocchi.
+function tastoCodice(pre) {
+  const n = pre.nextElementSibling;
+  return n && n.classList.contains('code-expand-btn') ? n : null;
+}
+function codiciAperti(el) {
+  return Array.from(el.querySelectorAll('pre')).map(function(pre) { return !!tastoCodice(pre) && !pre.classList.contains('collapsed'); });
+}
+function riapriCodici(el, aperti) {
+  el.querySelectorAll('pre').forEach(function(pre, i) {
+    const t = aperti[i] && pre.classList.contains('collapsed') && tastoCodice(pre);
+    if (t) t.onclick();
+  });
+}
 
 window.updateStreamingMessage = function(fullText) {
-  // [2026-11-10 BATTERIA ] Si scorre solo quando l'altezza cambia davvero:
+  // [2026-11-10 BATTERIA #txf3] Si scorre solo quando l'altezza cambia davvero:
   // bolla nuova, puntini tolti, o il testo ridisegnato (ogni 120 ms, sotto).
   // Prima un requestAnimationFrame + lettura di scrollHeight a OGNI pezzo,
   // anche quando la bolla non era cambiata di un pixel.
@@ -293,7 +466,7 @@ window.updateStreamingMessage = function(fullText) {
     window.streamingEl.className = 'message assistant streaming';
     var meta = document.createElement('div');
     meta.className = 'msg-meta';
-    meta.innerHTML = '<span class="msg-role">Claude</span><span>' + formatTime() + '</span>';
+    meta.innerHTML = window.rigaChiParla('assistant', window.voceDi()) + '<span class="msg-time">' + formatTime() + '</span>';
     window.streamingEl.appendChild(meta);
     window.streamingEl._body = document.createElement('div');
     window.streamingEl._body.className = 'streaming-text';
@@ -311,12 +484,16 @@ window.updateStreamingMessage = function(fullText) {
   if (!_mdRenderTimer) {
     _mdRenderTimer = setTimeout(function() {
       _mdRenderTimer = null;
-      if (window.streamingEl && window.streamingEl._body && window.streamingText !== _lastMdRender) {
+      if (window.streamingEl && window.streamingEl._body
+          && (window.streamingText !== _lastMdRender || window.streamingEl !== _lastMdEl)) {
         _lastMdRender = window.streamingText;
+        _lastMdEl = window.streamingEl;
+        const _aperti = codiciAperti(window.streamingEl._body);
         try {
           window.streamingEl._body.innerHTML = DOMPurify.sanitize(marked.parse(
             window.PezzoBottoni.mostraCitazioni(window.PezzoBottoni.separa(window.streamingText, { inDiretta: true }).body)));
           window.addCodeCopyButtons(window.streamingEl._body);
+          riapriCodici(window.streamingEl._body, _aperti);
         } catch(e) {
           window.streamingEl._body.textContent = window.streamingText;
         }
@@ -351,24 +528,63 @@ function renderMockups(el, text) {
   window.addCodeCopyButtons(el);
 }
 
-window.finalizeStreamingMessage = function(fullText) {
-  // Close ALL open tool process groups and force all running cards to "done"
+// Close ALL open tool process groups and force every lingering "running" tool
+// card to "done". At the end of a reply (below) and from ws.js `sync` when the
+// server says nothing is streaming (cards orphaned by a disconnect).
+window.chiudiStrumentiAperti = function() {
   var openGroups = document.querySelectorAll('.tool-process-group:not(.tool-process-closed)');
   for (var gi = 0; gi < openGroups.length; gi++) {
     openGroups[gi].classList.add('tool-process-closed');
     openGroups[gi].classList.remove('tool-process-open');
     var label = openGroups[gi].querySelector('.tool-process-label');
-    if (label) label.textContent = (openGroups[gi]._count || 0) + ' steps completed';
+    var n = openGroups[gi]._count || 0;
+    if (label) label.textContent = n + (n === 1 ? ' step' : ' steps') + ' completed';
   }
-  // Force any lingering "running" tool cards to "done"
   var runningCards = document.querySelectorAll('.tool-activity-card-status:not(.tool-activity-card-done)');
   for (var ri = 0; ri < runningCards.length; ri++) {
     runningCards[ri].textContent = 'done';
     runningCards[ri].classList.add('tool-activity-card-done');
-    if (runningCards[ri].closest('.tool-activity-card')) {
-      runningCards[ri].closest('.tool-activity-card').classList.add('tool-activity-done');
-    }
+    var card = runningCards[ri].closest('.tool-activity-card');
+    if (card) card.classList.add('tool-activity-done');
   }
+};
+
+// [22/12/2026 #k44g] Un turno già nella storia riletto da capo (ricarica, rientro): i suoi passi
+// si chiudono anche se la fine arriva come doppione, o la riga diceva «Working…» per sempre.
+// `bolla` = la risposta già a schermo: se dopo di lei non c'è un messaggio del proprietario e la storia ha
+// già la riga degli strumenti, i passi riletti sono un doppione e se ne vanno. Un gruppo nato DOPO
+// la fine che arriva (`seq`) è di un turno vivo: non si tocca.
+window.chiudiPassiRiletti = function(bolla, seq) {
+  var aperti = messagesEl.querySelectorAll('.tool-process-group:not(.tool-process-closed)');
+  var vivo = false, inStoria = false;
+  for (var n = bolla && bolla.nextElementSibling; n; n = n.nextElementSibling) {
+    if (n.classList.contains('user')) { inStoria = false; break; }
+    if (n.classList.contains('tool-card')) inStoria = true;
+  }
+  for (var i = 0; i < aperti.length; i++) {
+    if (seq != null && aperti[i]._seq != null && aperti[i]._seq > seq) { vivo = true; continue; }
+    if (inStoria) aperti[i].remove();
+  }
+  if (!vivo) window.chiudiStrumentiAperti();
+};
+
+// [13/12/2026 #vh13] Il proprietario ferma (tasto rosso o messaggio scritto mentre scorre):
+// la bolla di prima si chiude CON il suo registro dei passi. Prima il registro
+// restava vivo: girava ancora («Running command», 1:27) e il turno nuovo ci
+// scriveva dentro, nella bolla fermata, mentre la bolla nuova mostrava solo i puntini.
+window.chiudiBollaFermata = function(parziale) {
+  window.hideActivity();
+  if (!window.streamingEl) return;
+  if (parziale) {
+    window.finalizeStreamingMessage(parziale + '\n\n*[Stopped by user]*');
+  } else {
+    if (window.streamingEl.isConnected) try { window.streamingEl.remove(); } catch (e) {}
+    window.streamingEl = null;
+  }
+};
+
+window.finalizeStreamingMessage = function(fullText) {
+  window.chiudiStrumentiAperti();
   // Fallback path: if no streaming element exists in the DOM (delta phase skipped,
   // already finalized, or DOM was wiped mid-stream), append as a normal message so
   // the final content is NEVER lost. We also check isConnected so a stale reference
@@ -405,7 +621,9 @@ window.finalizeStreamingMessage = function(fullText) {
     // plain text next to the buttons. Rendering the stripped text avoids that
     // (mirrors the history path, chat.js render which strips before rendering).
     const _finParts = window.PezzoBottoni.separa(finalContent);
+    const _aperti = codiciAperti(bodyEl);
     renderMockups(bodyEl, window.PezzoBottoni.mostraCitazioni(_finParts.body));
+    riapriCodici(bodyEl, _aperti);
 
     // Plant content-hash key so subsequent history_append can dedup against it
     if (typeof window.computeMsgKey === 'function') {
@@ -413,24 +631,17 @@ window.finalizeStreamingMessage = function(fullText) {
     }
 
     // Update timestamp to completion time
-    const metaTime = window.streamingEl.querySelector('.msg-meta span:last-child');
+    const metaTime = window.streamingEl.querySelector('.msg-meta .msg-time');
     if (metaTime) metaTime.textContent = formatTime();
 
     // Create copy button BEFORE options so parseAndRenderOptions can insert before it
     const copyBtn = document.createElement('button');
     copyBtn.className = 'copy-btn';
-    const copyIdleHTML = window.ICON_COPY;
-    const checkHTML = window.ICON_CHECK;
-    copyBtn.innerHTML = copyIdleHTML;
+    copyBtn.innerHTML = window.ICON_COPY;
     copyBtn.setAttribute('aria-label', 'Copy message');
     const cleanText = _finParts.body;
     copyBtn.onclick = function() {
-      window.copyToClipboard(cleanText).then(function(ok) {
-      if (!ok) return;
-      copyBtn.innerHTML = checkHTML;
-      copyBtn.classList.add('copied');
-      setTimeout(function() { copyBtn.innerHTML = copyIdleHTML; copyBtn.classList.remove('copied'); }, 1500);
-      });
+      window.copyToClipboard(cleanText).then(function(ok) { esitoCopia(ok, copyBtn); });
     };
     window.streamingEl.appendChild(copyBtn);
 
@@ -444,6 +655,8 @@ window.finalizeStreamingMessage = function(fullText) {
         window.ttsSpeak(cleanText, listenBtn);
       };
       window.streamingEl.appendChild(listenBtn);
+      var dirBtn = window.makeDirectorBtn(function() { return cleanText; });
+      if (dirBtn) window.streamingEl.appendChild(dirBtn);
     }
 
     // Parse <options> blocks into tappable buttons (after copy btn exists)
@@ -473,10 +686,28 @@ window.finalizeStreamingMessage = function(fullText) {
   return _finalizedEl;
 };
 
+// La scelta fatta: tutti spenti, quella presa in verde.
+function spegniOpzioni(bar, scelto) {
+  bar.querySelectorAll('.option-btn').forEach(function(b) { b.disabled = true; b.style.opacity = '0.3'; });
+  scelto.style.opacity = '1';
+  scelto.style.borderColor = 'var(--green)';
+  scelto.style.color = 'var(--green)';
+}
+// [22/12/2026 #k44g] Dalla storia: la bolla del proprietario subito dopo i bottoni finisce con una delle
+// etichette (così la manda il bottone, sotto) → quella scelta è già fatta, non si ripreme.
+window.segnaScelta = function(testo) {
+  const bolle = messagesEl.querySelectorAll('.message.assistant, .message.user');
+  const prima = bolle[bolle.length - 2];
+  const bar = prima && prima.classList.contains('assistant') && prima.querySelector('.options-bar');
+  if (!bar) return;
+  const t = window.stripInterruptionMarkers(testo);
+  const scelto = Array.from(bar.querySelectorAll('.option-btn')).find(function(b) { return t === b.textContent || t.endsWith('\n' + b.textContent); });
+  if (scelto) spegniOpzioni(bar, scelto);
+};
+
 // Bottoni A/B dalle etichette già separate da PezzoBottoni.separa (solo il
-// vero pezzo finale). [2026-10-09] Tolta la vecchia pulizia che riscriveva
-// l'HTML cancellando ogni «&lt;options&gt;» visibile: ora le citazioni nel
-// testo devono restare, e il vero pezzo non arriva mai nell'HTML.
+// vero pezzo finale). Le citazioni di «<options>» nel testo restano: il vero
+// pezzo non arriva mai nell'HTML.
 function parseAndRenderOptions(msgEl, opts) {
   if (!Array.isArray(opts) || opts.length === 0) return;
 
@@ -489,17 +720,12 @@ function parseAndRenderOptions(msgEl, opts) {
       btn.className = 'option-btn';
       btn.textContent = optText;
       btn.onclick = function() {
-        messageInput.value = optText;
+        // [24/11/2026 #ss8d] Come il tasto Wrap: quello che il proprietario ha già scritto
+        // resta sopra, la scelta va sotto, e parte tutto insieme.
+        const scritto = messageInput.value.trim();
+        messageInput.value = scritto ? scritto + '\n' + optText : optText;
         sendMessage();
-        // Disable all option buttons after selection
-        const allBtns = bar.querySelectorAll('.option-btn');
-        for (let j = 0; j < allBtns.length; j++) {
-          allBtns[j].disabled = true;
-          allBtns[j].style.opacity = '0.3';
-        }
-        btn.style.opacity = '1';
-        btn.style.borderColor = 'var(--green)';
-        btn.style.color = 'var(--green)';
+        spegniOpzioni(bar, btn);
       };
       bar.appendChild(btn);
     })(opts[i]);
@@ -543,12 +769,6 @@ window.addCodeCopyButtons = function(container) {
     const pre = pres[i];
     if (pre.querySelector('.code-copy-btn')) continue;
 
-    // Syntax highlighting
-    var codeEl = pre.querySelector('code');
-    if (codeEl && window.hljs) {
-      try { window.hljs.highlightElement(codeEl); } catch(e) {}
-    }
-
     // Language badge
     const lang = detectLang(pre);
     if (lang) {
@@ -583,7 +803,7 @@ window.addCodeCopyButtons = function(container) {
     // Auto-collapse long code blocks (>8 lines)
     const code = pre.querySelector('code');
     const text = code ? code.textContent : pre.textContent;
-    const lineCount = (text.match(/\n/g) || []).length + 1;
+    const lineCount = text.replace(/\n$/, '').split('\n').length;
     if (lineCount > 8 && window.innerWidth < 600) {
       pre.classList.add('collapsed');
       const expandBtn = document.createElement('button');
@@ -616,7 +836,9 @@ window.attachStepsToggle = function(msgEl, steps) {
   var text = steps.join('\n\n');
   var toggle = document.createElement('div');
   toggle.className = 'thinking-collapsed steps-collapsed';
-  var label = '▶ Steps (' + steps.length + ')';
+  // [22/12/2026 #k44g] Senza numero: qui ci sono le frasi scritte fra uno strumento e l'altro, non gli
+  // strumenti. «Steps (1)» accanto a «Ran 6 commands» erano due conti diversi con la stessa parola.
+  var label = '▶ Steps';
   toggle.textContent = label;
   toggle.addEventListener('click', function() {
     var next = toggle.nextElementSibling;
@@ -628,106 +850,68 @@ window.attachStepsToggle = function(msgEl, steps) {
       exp.className = 'thinking-expanded steps-expanded';
       exp.textContent = text;
       toggle.after(exp);
-      toggle.textContent = '▼ Steps (' + steps.length + ')';
+      toggle.textContent = '▼ Steps';
     }
   });
   bodyEl.insertBefore(toggle, bodyEl.firstChild);
 };
 
-// [2026-10-04] RISPOSTA RIFATTA. Il controllo delle regole comuni ha fatto
-// rifare una risposta: la versione scartata si chiude in una riga grigia
-// SOPRA la risposta buona; toccandola si riapre. Le righe sono elementi a sé
-// (non .message), subito prima del fumetto: le pulizie dei doppioni non le
-// vedono e il fumetto che arriva in diretta non le cancella.
-function buildRedoRow(text, live) {
-  var row = document.createElement('div');
-  row.className = 'redo-row' + (live ? ' redo-live' : '');
-  var label = document.createElement('div');
-  label.className = 'redo-label';
-  var CHIUSA = '↺ Reply redone: tap to see the first version';
-  var APERTA = '▼ First version, discarded';
-  label.textContent = CHIUSA;
-  label.setAttribute('role', 'button');
-  label.tabIndex = 0;
-  function toggle() {
-    var box = row.querySelector(':scope > .redo-text');
-    if (box) { box.remove(); label.textContent = CHIUSA; return; }
-    box = document.createElement('div');
-    box.className = 'redo-text';
-    try { box.innerHTML = DOMPurify.sanitize(marked.parse(text || '')); }
-    catch (e) { box.textContent = text || ''; }
-    row.appendChild(box);
-    label.textContent = APERTA;
-  }
-  label.addEventListener('click', toggle);
-  label.addEventListener('keydown', function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
-  row.appendChild(label);
-  return row;
-}
-
-// Mette le righe `list` subito prima di `bubbleEl` (togliendo quelle che già
-// c'erano lì). live=true: righe del turno in corso — quelle vecchie in diretta
-// rimaste altrove (il fumetto si è spostato) vengono tolte.
-window.ensureRedoRows = function(bubbleEl, list, live) {
-  if (!bubbleEl || !bubbleEl.parentNode) return;
-  var prev = bubbleEl.previousElementSibling;
-  while (prev && prev.classList && prev.classList.contains('redo-row')) {
-    var p2 = prev.previousElementSibling; prev.remove(); prev = p2;
-  }
-  if (live && messagesEl) {
-    var stale = messagesEl.querySelectorAll('.redo-row.redo-live');
-    for (var i = 0; i < stale.length; i++) stale[i].remove();
-  }
-  if (!Array.isArray(list)) return;
-  for (var j = 0; j < list.length; j++) {
-    if (list[j] && String(list[j]).trim()) bubbleEl.parentNode.insertBefore(buildRedoRow(list[j], live), bubbleEl);
-  }
-};
-
-// In diretta: il testo arrivato finora è la versione scartata. Si chiude nella
-// riga grigia e il fumetto riparte da vuoto per la versione rifatta.
-window.markStreamRedo = function(text) {
-  window._liveDiscards = (window._liveDiscards || []).concat([text]);
+// [2026-10-04] RISPOSTA RIFATTA dal controllo delle regole: il testo arrivato finora è scartato
+// e il fumetto riparte da vuoto. [23/12/2026 #tx3d] Nessuna riga lo racconta (il proprietario: «hide those»);
+// la versione scartata resta nella storia del server.
+window.markStreamRedo = function() {
   window.streamingText = '';
   _lastMdRender = '';
   if (window.streamingEl && window.streamingEl._body) window.streamingEl._body.innerHTML = '';
-  if (window.streamingEl && window.streamingEl.isConnected) {
-    window.ensureRedoRows(window.streamingEl, window._liveDiscards, true);
-  }
 };
 
-window.appendToolSummary = function(tools) {
+// [22/12/2026 #k44g, #x6ew] La riga sotto una risposta della storia: al passato e col numero
+// vero («Ran 3 commands»). `tutti` = il server ha salvato ogni uso (toolsTutti); le risposte di
+// prima hanno solo i nomi, una volta ciascuno: niente numero («Ran commands»), mai inventato.
+const TOOL_FATTI = {
+  'Read': ['Read', 'file'], 'Edit': ['Edited', 'file'], 'Write': ['Wrote', 'file'],
+  'Bash': ['Ran', 'command'], 'Agent': ['Ran', 'subagent'], 'Task': ['Ran', 'subagent'],
+  'Skill': ['Loaded', 'skill'], 'WebFetch': ['Fetched', 'page'], 'NotebookEdit': ['Edited', 'notebook'],
+  'AskUserQuestion': ['Asked', 'question'],
+  'Grep': ['Searched code'], 'Glob': ['Searched files'], 'WebSearch': ['Searched the web'],
+  'TodoWrite': ['Updated tasks'], 'EnterPlanMode': ['Planned'], 'ExitPlanMode': ['Finished the plan'],
+};
+function strumentiFatti(tools, tutti) {
+  const conta = {};
+  tools.forEach(function(t) { const k = String(t); conta[k] = (conta[k] || 0) + 1; });
+  return Object.keys(conta).map(function(k) {
+    const n = conta[k], f = Object.prototype.hasOwnProperty.call(TOOL_FATTI, k) ? TOOL_FATTI[k] : [window.friendlyToolName(k)];
+    if (f[1]) return f[0] + ' ' + (tutti ? n + ' ' : '') + f[1] + (tutti && n === 1 ? '' : 's');
+    return f[0] + (tutti && n > 1 ? ' \u00d7' + n : '');
+  });
+}
+window.appendToolSummary = function(tools, tutti) {
   if (!tools || tools.length === 0) return;
-  // Count unique tools and show friendly names
-  const counts = {};
-  for (let i = 0; i < tools.length; i++) {
-    const name = window.friendlyToolName(tools[i]);
-    counts[name] = (counts[name] || 0) + 1;
-  }
-  const summary = Object.keys(counts).map(function(name) {
-    return counts[name] > 1 ? name + ' x' + counts[name] : name;
-  }).join(', ');
+  const righe = strumentiFatti(tools, tutti);
+  const summary = righe.map(function(r, i) { return i && /^[A-Z][a-z]/.test(r) && !/:/.test(r) ? r[0].toLowerCase() + r.slice(1) : r; }).join(', ');
 
   const div = document.createElement('div');
   div.className = 'tool-card';
   div.innerHTML =
     '<div class="tool-card-header">' +
       '<span class="arrow">&#9654;</span>' +
-      '<span>' + tools.length + ' tool' + (tools.length > 1 ? 's' : '') + ': ' + escapeHtml(summary) + '</span>' +
+      '<span>' + escapeHtml(summary) + '</span>' +
     '</div>' +
-    '<div class="tool-card-body"><pre><code>' + tools.map(function(t) { return escapeHtml(window.friendlyToolName(t)); }).join('\n') + '</code></pre></div>';
+    '<div class="tool-card-body"><pre><code>' + escapeHtml(righe.join('\n')) + '</code></pre></div>';
   div.querySelector('.tool-card-header').onclick = function() { div.classList.toggle('open'); };
   messagesEl.appendChild(div);
 };
 
 // --- Scroll Management ---
-let newMessageCount = 0;
+// `var`: chi conta sta in altri file (ws-risposta.js, ws-sessioni.js) e passa da window; con `let` là valeva NaN.
+var newMessageCount = 0;
 
 window.scrollToBottom = function(force) {
   if (!force && !autoScroll) return;
   newMessageCount = 0;
   updateFabCount();
   requestAnimationFrame(function() {
+    if (!force && !autoScroll) return; // #k44g: il proprietario è salito nel frattempo
     messagesEl.scrollTop = messagesEl.scrollHeight;
   });
 };
@@ -739,6 +923,13 @@ function updateFabCount() {
   }
 }
 
+// Messaggi arrivati mentre il proprietario sta leggendo più su: «N new» sul tasto che porta in fondo.
+window.contaNuovi = function(quanti) {
+  if (autoScroll || !(quanti > 0)) return;
+  newMessageCount += quanti;
+  updateFabCount();
+};
+
 // Stop auto-scroll when user scrolls up, re-enable when near bottom
 const scrollBottomBtn = document.getElementById('scroll-bottom-btn');
 
@@ -746,7 +937,7 @@ const scrollBottomBtn = document.getElementById('scroll-bottom-btn');
 // Keep the scroll-to-bottom pill ALWAYS just above the composer island,
 // whatever its current height (multi-line textarea, toolbar row, attachment
 // bar, keyboard margin). We measure #input-area's top edge and publish
-// --fab-bottom, which #scroll-bottom-btn's CSS consumes (main.css). When the
+// --fab-bottom, which #scroll-bottom-btn's CSS consumes (css/chat-finestre.css). When the
 // composer is hidden (non-session views) the rect collapses to 0 — keep the
 // CSS fallback in that case instead of parking the FAB off-screen.
 (function anchorFabToComposer() {
@@ -770,8 +961,29 @@ const scrollBottomBtn = document.getElementById('scroll-bottom-btn');
   if (window.visualViewport) window.visualViewport.addEventListener('resize', positionFab);
   positionFab();
 })();
+// [22/12/2026 #k44g] Mentre la risposta scorre conta la DIREZIONE del gesto: chi sale a
+// leggere resta dov'è anche a pochi px dal fondo (prima la soglia dei 60/80 px lo ributtava
+// giù); torna a inseguire quando scende di nuovo verso il fondo.
+let _salitoALeggere = false;
+let _salitoAlle = 0; // uno «scroll» dell'inseguimento arriva ancora DOPO il gesto: per 150 ms non lo annulla
+let _ultimaManca = 0;
+function saleALeggere() {
+  if (!window.streaming || messagesEl.scrollTop <= 0) return;
+  _salitoALeggere = true;
+  _salitoAlle = Date.now();
+  messagesEl.style.overflowAnchor = 'none';
+  autoScroll = false;
+}
 function checkScrollPosition() {
-  const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 60;
+  const manca = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
+  // «Scende» = il fondo si avvicina. Non basta che cresca scrollTop: Firefox lo alza da solo
+  // tenendosi ancorato al fondo della bolla che cresce (per questo l'ancora si spegne, sotto).
+  const scende = manca < _ultimaManca;
+  _ultimaManca = manca;
+  if (Date.now() - _salitoAlle < 150) { /* gesto appena fatto */ }
+  else if (autoScroll || manca < 2 || (scende && manca < 60)) _salitoALeggere = false;
+  if (!_salitoALeggere) messagesEl.style.overflowAnchor = '';
+  const nearBottom = manca < 60 && !_salitoALeggere;
   autoScroll = nearBottom;
   if (nearBottom) {
     newMessageCount = 0;
@@ -784,12 +996,23 @@ function checkScrollPosition() {
 
 // On touch/wheel, only disable auto-scroll if user is NOT near the bottom
 // This prevents accidental auto-scroll kill when tapping near the input area
-messagesEl.addEventListener('touchstart', function() {
+let _ditoX = 0, _ditoY = 0;
+messagesEl.addEventListener('touchstart', function(e) {
+  var dito = e && e.touches && e.touches[0];
+  if (dito) { _ditoX = dito.clientX; _ditoY = dito.clientY; }
   var nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 80;
   if (!nearBottom) autoScroll = false;
 }, { passive: true });
+// 10 px verso il basso = sta salendo; un tocco fermo (vicino alla casella) non arriva qui.
+messagesEl.addEventListener('touchmove', function(e) {
+  var dito = e.touches[0], dy = dito.clientY - _ditoY;
+  if (dy < 10) _salitoAlle = 0;
+  else if (!_salitoALeggere && dy > 10 && dy > Math.abs(dito.clientX - _ditoX)) saleALeggere();
+}, { passive: true });
 messagesEl.addEventListener('touchend', function() { setTimeout(checkScrollPosition, 100); }, { passive: true });
-messagesEl.addEventListener('wheel', function() {
+messagesEl.addEventListener('wheel', function(e) {
+  if (e.deltaY < 0 && !e.ctrlKey) saleALeggere();
+  else if (e.deltaY > 0) _salitoAlle = 0;
   var nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 80;
   if (!nearBottom) autoScroll = false;
 }, { passive: true });
@@ -822,9 +1045,9 @@ scrollBottomBtn.onclick = function() {
 // --- Inline Activity Log (in chat area) ---
 let inlineActivityEl = null;
 let activityLogEntries = [];
-// ─── Bridge onto window GIRO PRESTAZIONI ─────────────────
-// ws.js reads `window.activityLogEntries` at three places (ws.js:960, :1109,
-// :1153, all in the tool_start/tool_done path). A top-level `let` in a classic
+// ─── Bridge onto window — il proprietario 2026-08-27, GIRO PRESTAZIONI ─────────────────
+// ws.js reads `window.activityLogEntries` at three places, all in the
+// tool_start/tool_done path. A top-level `let` in a classic
 // script creates a SCRIPT-scoped binding, not a property of window — so those
 // three reads have always been `undefined`, and every one of them threw
 // "Cannot read properties of undefined (reading 'length')". That is the error
@@ -834,7 +1057,7 @@ let activityLogEntries = [];
 // never marked done in the activity log.
 //
 // Defined as an accessor rather than a second array on purpose: this variable
-// is REASSIGNED (chat.js:1012 and sessions.js:433 both do `activityLogEntries
+// is REASSIGNED (hideActivity here and switchSession in sessions.js both do `activityLogEntries
 // = []`). A plain `window.activityLogEntries = activityLogEntries` would have
 // pinned window to the first array and quietly desynced on the next clear —
 // the same class of bug, just harder to see.
@@ -843,8 +1066,41 @@ Object.defineProperty(window, 'activityLogEntries', {
   set: function (v) { activityLogEntries = v; },
   configurable: true,
 });
+// [22/12/2026 #k44g] UN registro dei passi solo, questo: il plugin tool-use-viz ne teneva una
+// copia sua (passi contati due volte, «✓ 0s», passi scritti nella chat di prima, due righe vive
+// insieme) e ora porta solo le sue impostazioni. Prova: tests/chat-verita.test.js.
+Object.defineProperty(window, 'inlineActivityEl', {
+  get: function () { return inlineActivityEl; },
+  set: function (v) { inlineActivityEl = v; },
+  configurable: true,
+});
 let activityStartTime = null;
 let activityElapsedTimer = null;
+function impostazionePassi(key, seManca) {
+  const v = window.The151Machine && window.The151Machine.getSetting ? window.The151Machine.getSetting('tool-use-viz', key) : null;
+  return v === undefined || v === null ? seManca : v;
+}
+// Da quanto lavora il turno lo sa il server (replay e resume): chi rientra non riparte da zero.
+window.turnoIniziatoDa = function(ms) {
+  if (typeof ms === 'number' && ms >= 0 && inlineActivityEl) { activityStartTime = Date.now() - ms; updateElapsed(); }
+};
+// L'ultimo passo di quello strumento che soddisfa `quale`: per id se il server lo manda, se no per nome.
+window.trovaPasso = function(msg, quale) {
+  for (let i = activityLogEntries.length - 1; i >= 0; i--) {
+    const e = activityLogEntries[i];
+    if (e.type !== 'tool' || !quale(e)) continue;
+    if (msg.toolUseId && e.id ? e.id === msg.toolUseId : e.raw === msg.tool) return e;
+  }
+  return null;
+};
+// Il registro riparte vuoto, senza riassunto (chi rientra lo rilegge dal server).
+window.azzeraPassi = function() {
+  if (activityElapsedTimer) { clearInterval(activityElapsedTimer); activityElapsedTimer = null; }
+  if (inlineActivityEl) inlineActivityEl.remove();
+  inlineActivityEl = null;
+  activityLogEntries = [];
+  activityStartTime = null;
+};
 
 // Friendly tool name map
 const TOOL_LABELS = {
@@ -930,6 +1186,8 @@ function formatElapsed(ms) {
 }
 
 window.ensureActivityLog = function() {
+  // La bolla viva è cambiata sotto il registro: la riga la segue.
+  if (inlineActivityEl && window.streamingEl && !window.streamingEl.contains(inlineActivityEl)) window.streamingEl.appendChild(inlineActivityEl);
   if (!inlineActivityEl) {
     inlineActivityEl = document.createElement('div');
     inlineActivityEl.id = 'inline-activity';
@@ -943,7 +1201,7 @@ window.ensureActivityLog = function() {
       window.streamingEl.className = 'message assistant streaming thinking-state';
       const meta = document.createElement('div');
       meta.className = 'msg-meta';
-      meta.innerHTML = '<span class="msg-role">Claude</span><span>' + formatTime() + '</span>';
+      meta.innerHTML = window.rigaChiParla('assistant', window.voceDi()) + '<span class="msg-time">' + formatTime() + '</span>';
       window.streamingEl.appendChild(meta);
       window.streamingEl._body = document.createElement('div');
       window.streamingEl._body.className = 'streaming-text';
@@ -974,7 +1232,7 @@ window.showThinkingState = function() {
     window.streamingEl.className = 'message assistant streaming thinking-state';
     const meta = document.createElement('div');
     meta.className = 'msg-meta';
-    meta.innerHTML = '<span class="msg-role">Claude</span><span>' + formatTime() + '</span>';
+    meta.innerHTML = window.rigaChiParla('assistant', window.voceDi()) + '<span class="msg-time">' + formatTime() + '</span>';
     window.streamingEl.appendChild(meta);
     window.streamingEl._body = document.createElement('div');
     window.streamingEl._body.className = 'streaming-text';
@@ -1015,31 +1273,13 @@ function collapseThinking() {
   if (!window.streamingEl || !window.streamingEl._body) return;
   const thinkEl = window.streamingEl._body.querySelector('.thinking-text');
   if (thinkEl) thinkEl.remove();
-  // Add collapsed toggle
-  const saved = window.thinkingText;
-  const toggle = document.createElement('div');
-  toggle.className = 'thinking-collapsed';
-  toggle.textContent = '\u25B6 Show thinking';
-  toggle.addEventListener('click', function() {
-    const expanded = toggle.nextElementSibling;
-    if (expanded && expanded.classList.contains('thinking-expanded')) {
-      expanded.remove();
-      toggle.textContent = '\u25B6 Show thinking';
-    } else {
-      const exp = document.createElement('div');
-      exp.className = 'thinking-expanded';
-      exp.textContent = saved;
-      toggle.after(exp);
-      toggle.textContent = '\u25BC Hide thinking';
-    }
-  });
-  window.streamingEl._body.prepend(toggle);
 }
 
-window.addActivity = function(type, text, detail) {
+window.addActivity = function(type, text, detail, id) {
+  if (impostazionePassi('detailLevel', 'full') === 'hidden') return;
   const log = window.ensureActivityLog();
   const friendlyText = (type === 'tool') ? window.friendlyToolName(text) : text;
-  const entry = { type: type, text: friendlyText, raw: text, detail: detail || '' };
+  const entry = { type: type, text: friendlyText, raw: text, detail: detail || '', id: id || '' };
   activityLogEntries.push(entry);
 
   renderActivityLog(log);
@@ -1047,27 +1287,28 @@ window.addActivity = function(type, text, detail) {
 };
 
 function renderActivityLog(log) {
-  const icons = { thinking: '&#9679;', tool: IC.gear, done: '&#10003;' };
+  const icons = { thinking: '&#9679;', tool: '&#9881;', done: '&#10003;' };
+  const conDettaglio = impostazionePassi('detailLevel', 'full') === 'full';
+  const massimo = parseInt(impostazionePassi('maxVisibleEntries', 7), 10) || 7;
+  const dettaglio = function(e) { return conDettaglio && e.detail ? ' <span class="al-detail">' + escapeHtml(e.detail) + '</span>' : ''; };
   const entries = activityLogEntries;
   let html = '';
 
-  // Show collapsed count if more than 7 entries
+  // Show collapsed count beyond the plugin's «Max visible entries»
   let showFrom = 0;
-  if (entries.length > 7) {
-    showFrom = entries.length - 6;
+  if (entries.length > massimo) {
+    showFrom = entries.length - (massimo - 1);
     html += '<div class="activity-collapsed">' + showFrom + ' previous steps</div>';
   }
 
-  // Show recent completed entries
+  // I passi di prima («passato», non «done»: durante il lavoro si vede solo quello in corso, chat-finestre.css)
   for (let i = showFrom; i < entries.length - 1; i++) {
     const e = entries[i];
     const icon = e.done ? '&#10003;' : (icons[e.type] || '&#9679;');
-    const itemClass = e.done ? 'done' : e.type;
+    const itemClass = e.done ? 'passato' : e.type;
     html += '<div class="activity-log-item ' + itemClass + '">' +
       '<span class="al-icon">' + icon + '</span>' +
-      '<span class="al-text">' + escapeHtml(e.text) +
-      (e.detail ? ' <span class="al-detail">' + escapeHtml(e.detail) + '</span>' : '') +
-      '</span></div>';
+      '<span class="al-text">' + escapeHtml(e.text) + dettaglio(e) + '</span></div>';
   }
 
   // Current item with spinner + elapsed time
@@ -1076,9 +1317,7 @@ function renderActivityLog(log) {
     const elapsed = activityStartTime ? formatElapsed(Date.now() - activityStartTime) : '';
     html += '<div class="activity-current">' +
       '<div class="activity-spinner"></div>' +
-      '<span>' + escapeHtml(last.text) +
-      (last.detail ? ' <span class="al-detail">' + escapeHtml(last.detail) + '</span>' : '') +
-      '</span>' +
+      '<span>' + escapeHtml(last.text) + dettaglio(last) + '</span>' +
       '<span class="activity-elapsed">' + elapsed + '</span>' +
     '</div>';
   }
@@ -1133,10 +1372,10 @@ window.renderToolCard = function(msg) {
 
   var detail = '';
   if (msg.input) {
-    if (msg.input.file_path) detail = msg.input.file_path.replace(/^C:\\Users\\[^\\]+\\/, '~/');
+    if (msg.input.file_path) detail = msg.input.file_path;
     else if (msg.input.command) detail = msg.input.command.substring(0, 80) + (msg.input.command.length > 80 ? '...' : '');
     else if (msg.input.pattern) detail = msg.input.pattern;
-    else if (msg.input.path) detail = msg.input.path.replace(/^C:\\Users\\[^\\]+\\/, '~/');
+    else if (msg.input.path) detail = msg.input.path;
   }
 
   var detailEl = detail ? '<div class="tool-activity-card-detail">' + escapeForToolCard(detail) + '</div>' : '';
@@ -1148,225 +1387,11 @@ window.renderToolCard = function(msg) {
   return card;
 };
 
-window.resolveToolCard = function(toolUseId) {
-  var card = document.querySelector('#tool-' + toolUseId) ||
-             document.querySelector('.tool-activity-card:last-child');
-  if (card) {
-    var status = card.querySelector('.tool-activity-card-status');
-    if (status) {
-      status.textContent = 'done';
-      status.classList.add('tool-activity-card-done');
-    }
-    card.classList.add('tool-activity-done');
-  }
-};
-
 function escapeForToolCard(str) {
   var div = document.createElement('div');
   div.textContent = str;
   return div.innerHTML;
 }
-
-// --- Permission Prompt Cards ---
-// Rendered in-line in the chat stream when Claude CLI requests tool approval.
-// Server contract: ws msg `permission_request` {id, sessionId, tool, input, description}
-// Client replies on same WS: `permission_response` {id, decision: allow|allow_always|deny}
-// Server acks: `permission_ack` {id, ok}
-
-// Track live cards by id across sessions so we can resolve acks and dedupe
-window._permissionCards = window._permissionCards || {};
-// Per-session pending cards (so we can re-attach when user switches in)
-window._permissionBySession = window._permissionBySession || {};
-
-function describePermissionInput(tool, input) {
-  if (!input || typeof input !== 'object') return '';
-  var t = (tool || '').toLowerCase();
-  // Bash: prominently show command
-  if (t === 'bash' && input.command) {
-    return { type: 'command', value: String(input.command) };
-  }
-  // File tools: show path
-  var pathKey = input.file_path || input.path || input.notebook_path;
-  if (pathKey && (t === 'read' || t === 'write' || t === 'edit' || t === 'notebookedit' || t === 'glob' || t === 'grep')) {
-    var extra = '';
-    if (t === 'edit' && typeof input.old_string === 'string') {
-      extra = '\n\n--- old ---\n' + input.old_string + '\n\n--- new ---\n' + (input.new_string || '');
-    } else if (t === 'write' && typeof input.content === 'string') {
-      extra = '\n\n' + input.content;
-    } else if (t === 'grep' && input.pattern) {
-      extra = '\npattern: ' + input.pattern;
-    }
-    return { type: 'path', value: String(pathKey) + extra };
-  }
-  // Fallback: pretty JSON
-  try {
-    return { type: 'json', value: JSON.stringify(input, null, 2) };
-  } catch(e) {
-    return { type: 'json', value: String(input) };
-  }
-}
-
-window.renderPermissionCard = function renderPermissionCard(req) {
-  if (!req || !req.id) return null;
-  // Dedup
-  if (window._permissionCards[req.id]) return window._permissionCards[req.id];
-
-  var targetSession = req.sessionId || window.activeSessionId;
-  var isActive = targetSession === window.activeSessionId;
-
-  var card = document.createElement('div');
-  card.className = 'message permission-card';
-  card.dataset.permissionId = req.id;
-  card.dataset.sessionId = targetSession || '';
-
-  var meta = document.createElement('div');
-  meta.className = 'msg-meta';
-  meta.innerHTML = '<span class="msg-role perm-role">Permission</span><span>' + formatTime() + '</span>';
-  card.appendChild(meta);
-
-  var title = document.createElement('div');
-  title.className = 'perm-title';
-  title.textContent = req.tool || 'Tool';
-  card.appendChild(title);
-
-  if (req.description) {
-    var desc = document.createElement('div');
-    desc.className = 'perm-desc';
-    desc.textContent = req.description;
-    card.appendChild(desc);
-  }
-
-  var parsed = describePermissionInput(req.tool, req.input);
-  var bodyWrap = document.createElement('div');
-  bodyWrap.className = 'perm-body';
-  if (parsed && parsed.type === 'command') {
-    var cmdLabel = document.createElement('div');
-    cmdLabel.className = 'perm-body-label';
-    cmdLabel.textContent = 'command';
-    bodyWrap.appendChild(cmdLabel);
-  } else if (parsed && parsed.type === 'path') {
-    var pLabel = document.createElement('div');
-    pLabel.className = 'perm-body-label';
-    pLabel.textContent = 'path';
-    bodyWrap.appendChild(pLabel);
-  }
-  var pre = document.createElement('pre');
-  pre.className = 'perm-body-pre';
-  var raw = parsed ? parsed.value : '';
-  var LIMIT = 600;
-  var truncated = raw.length > LIMIT;
-  pre.textContent = truncated ? raw.slice(0, LIMIT) + '\u2026' : raw;
-  bodyWrap.appendChild(pre);
-  if (truncated) {
-    var expandBtn = document.createElement('button');
-    expandBtn.type = 'button';
-    expandBtn.className = 'perm-expand';
-    expandBtn.textContent = 'Show full';
-    expandBtn.onclick = function() {
-      if (pre._expanded) {
-        pre.textContent = raw.slice(0, LIMIT) + '\u2026';
-        expandBtn.textContent = 'Show full';
-        pre._expanded = false;
-      } else {
-        pre.textContent = raw;
-        expandBtn.textContent = 'Show less';
-        pre._expanded = true;
-      }
-    };
-    bodyWrap.appendChild(expandBtn);
-  }
-  card.appendChild(bodyWrap);
-
-  var actions = document.createElement('div');
-  actions.className = 'perm-actions';
-
-  function makeBtn(label, decision, cls) {
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'perm-btn ' + cls;
-    b.textContent = label;
-    b.onclick = function() { window.respondToPermission(req.id, decision); };
-    return b;
-  }
-  var allowBtn  = makeBtn('Allow', 'allow', 'perm-allow');
-  var alwaysBtn = makeBtn('Allow always', 'allow_always', 'perm-always');
-  var denyBtn   = makeBtn('Deny', 'deny', 'perm-deny');
-  actions.appendChild(allowBtn);
-  actions.appendChild(alwaysBtn);
-  actions.appendChild(denyBtn);
-  card.appendChild(actions);
-
-  var statusLine = document.createElement('div');
-  statusLine.className = 'perm-status';
-  card.appendChild(statusLine);
-
-  card._setWaiting = function(decision) {
-    card.classList.add('perm-waiting');
-    card.dataset.chosen = decision;
-    allowBtn.disabled = alwaysBtn.disabled = denyBtn.disabled = true;
-    statusLine.textContent = 'Waiting\u2026';
-  };
-  card._setResolved = function(decision) {
-    card.classList.remove('perm-waiting');
-    card.classList.add('perm-resolved');
-    var isDeny = decision === 'deny';
-    card.classList.add(isDeny ? 'perm-denied' : 'perm-allowed');
-    allowBtn.disabled = alwaysBtn.disabled = denyBtn.disabled = true;
-    var label = decision === 'allow' ? 'Allowed'
-              : decision === 'allow_always' ? 'Allowed (always, this session)'
-              : 'Denied';
-    statusLine.innerHTML = (isDeny ? '\u2715 ' : '\u2713 ') + label;
-  };
-  card._setExpired = function() {
-    card.classList.remove('perm-waiting');
-    card.classList.add('perm-expired');
-    allowBtn.disabled = alwaysBtn.disabled = denyBtn.disabled = true;
-    statusLine.textContent = 'Expired (handled elsewhere)';
-  };
-
-  window._permissionCards[req.id] = card;
-  if (targetSession) {
-    if (!window._permissionBySession[targetSession]) window._permissionBySession[targetSession] = [];
-    window._permissionBySession[targetSession].push(req.id);
-  }
-
-  // Only attach to DOM if user is looking at the originating session.
-  // Otherwise keep it in memory; if session is switched to, re-attach via switchSession hook is unnecessary —
-  // server will resend state / card lives on until ack anyway. Simpler: only render to DOM when active.
-  if (isActive && window.messagesEl) {
-    window.messagesEl.appendChild(card);
-    window.scrollToBottom();
-  }
-  return card;
-};
-
-window.respondToPermission = function respondToPermission(id, decision) {
-  var card = window._permissionCards[id];
-  if (!card) return;
-  if (card.classList.contains('perm-resolved') || card.classList.contains('perm-expired')) return;
-  if (card._setWaiting) card._setWaiting(decision);
-  try {
-    if (window.ws && window.ws.readyState === 1) {
-      window.ws.send(JSON.stringify({ type: 'permission_response', id: id, decision: decision }));
-    } else {
-      // WS not open — mark as expired-ish
-      if (card._setExpired) card._setExpired();
-    }
-  } catch(e) {
-    if (card._setExpired) card._setExpired();
-  }
-};
-
-window.resolvePermissionAck = function resolvePermissionAck(id, ok) {
-  var card = window._permissionCards[id];
-  if (!card) return;
-  var chosen = card.dataset.chosen || 'allow';
-  if (ok) {
-    if (card._setResolved) card._setResolved(chosen);
-  } else {
-    if (card._setExpired) card._setExpired();
-  }
-};
 
 // Deploy card — appended after full-restart reconnect to show what was deployed.
 window.renderDeployCard = function(marker) {

@@ -1,5 +1,5 @@
 'use strict';
-// tools/system-cleanup.sh — the owner's rule: delete ONLY real junk,
+// tools/system-cleanup.sh — the owner's rule (14/10/2026): delete ONLY real junk,
 // never what would be downloaded or rebuilt again by itself. Runs the real
 // script on a FAKE home with a FAKE `pacman` in PATH (no data of the owner's, no
 // root, nothing outside the temp folder is written). Proves:

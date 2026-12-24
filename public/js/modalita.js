@@ -4,7 +4,7 @@
  * UN'INTERFACCIA SOLA: è sempre la Machine di sempre. Niente pagine a parte,
  * niente scritte nuove in testata: in OFFLINE lo dice la riga «PC not
  * reachable» al posto della chat (casaOffline, qui sotto). [16/10/2026] La
- * pillola «pc» della barra in alto non c'è più.
+ * pillola «pc» della barra in alto non c'è più (il proprietario, il Pi si stacca).
  *
  *   PIENA    — chi serve la pagina (il PC) risponde: tutto funziona.
  *   OFFLINE  — chi serve la pagina non risponde. Sul telefono l'APK serve
@@ -37,17 +37,17 @@
 
   var PIENA = 'piena', OFFLINE = 'offline';
   // Fuori da PIENA si chiede spesso: è l'unico modo di risalire in fretta.
-  // [2026-10-07] piena 20 s → 5 s: era il ritardo più lungo nella prova di
-  // il proprietario (la vecchia pillola «pc» restava verde). La domanda è locale e leggera.
+  // [2026-10-07] piena 20 s → 5 s: era il ritardo più lungo nella prova
+  // del proprietario (la vecchia pillola «pc» restava verde). La domanda è locale e leggera.
   var OGNI = { piena: 5000, offline: 4000 };
   var TIMEOUT_MS = 4000;
   var FALLITE_PER_OFFLINE = 2;
-  // [2026-11-07] il proprietario: «make it more patient». Sul telefono via Starlink la
+  // [2026-11-07] Il proprietario: «make it more patient». Sul telefono via Starlink la
   // strada verso il PC cambia ~1 volta al minuto con buchi di pochi secondi:
   // oltre alle 2 fallite serve questo silenzio, contato dalla PRIMA fallita
   // della fila. Stesso numero di PAZIENZA_MS in GiudiceRete.java (APK).
   var PAZIENZA_MS = 12000;
-  // [2026-11-10 BATTERIA ] Se il socket della chat ha appena sentito il PC
+  // [2026-11-10 BATTERIA #txf3] Se il socket della chat ha appena sentito il PC
   // (un pong ogni 15 s, ws.js), il PC c'è: la domanda a /api/health basta ogni
   // 30 s invece di ogni 5 (12 → 2 richieste al minuto a schermo acceso).
   // L'orologio batte ancora ogni OGNI ms ma senza rete: appena il socket tace
@@ -55,7 +55,7 @@
   // il «grigio dopo 2 mancate e 12 s» resta quello di prima.
   var OGNI_SOCKET_VIVO = 30000;
   var SOCKET_VIVO_MS = 20000;
-  // [24/12/2026] Un riavvio annunciato (4100) dura pochi secondi; ma anche
+  // [24/12/2026 #qta7] Un riavvio annunciato (4100) dura pochi secondi; ma anche
   // il PC che si spegne lo annuncia: oltre questo silenzio non è più un riavvio.
   var RIAVVIO_MAX_MS = 60000;
 
@@ -91,7 +91,7 @@
     casa.id = 'casa-offline';
     casa.innerHTML = '<div class="casa-titolo">PC not reachable</div>' +
       '<div class="casa-sotto">What is on this phone is kept. The rest comes back by itself.</div>';
-    // [24/12/2026] Solo nell'app dove il PC l'ha scelto chi la usa: da qui
+    // [24/12/2026 #mp7v] Solo nell'app dove il PC l'ha scelto chi la usa: da qui
     // si riapre la schermata nativa dell'indirizzo (il PC ha cambiato nome).
     try {
       if (rete() && rete().indirizzoScelto && rete().indirizzoScelto()) {
@@ -105,6 +105,12 @@
     } catch (e) {}
     var primo = document.getElementById('empty-state') || msgs;
     primo.parentNode.insertBefore(casa, primo);
+  }
+
+  // Nascosta, la pagina si ricarica al ritorno (riavvio.js, #k44g).
+  function ricarica() {
+    if (typeof window.ricaricaDaVisibile === 'function') window.ricaricaDaVisibile(function () { location.reload(); });
+    else location.reload();
   }
 
   function applica(nuovo, perche) {
@@ -131,12 +137,12 @@
     if (nuovo === PIENA && vecchio === OFFLINE) {
       // Chi serve la pagina è tornato. Se questa pagina è la copia del
       // telefono, si ricarica da server.url (codice e dati veri).
-      if (paginaDalTelefono()) { location.reload(); return; }
+      if (paginaDalTelefono()) { ricarica(); return; }
     }
     if (nuovo === PIENA && vecchio === OFFLINE) {
       // Avviata senza PC (init.js ha nascosto chat e sessioni): ripartire da
       // capo è la via pulita per avere sessioni, comandi e socket.
-      if (window.chatAvailable === false) { location.reload(); return; }
+      if (window.chatAvailable === false) { ricarica(); return; }
       if (typeof window.wsOnResume === 'function') window.wsOnResume();
     }
   }
@@ -184,6 +190,8 @@
         stato.fallite = 0;
         // Chi ci serve la pagina ha Claude: è il PC (browser del PC).
         stato.serverEPc = !!(h && h.cliAvailable === true);
+        // [24/12/2026 #qta7] Pagina servita dal PC di riserva: lo si dice (origin-badge.js).
+        if (h && h.ruolo === 'riserva' && window.segnaRiserva) window.segnaRiserva();
         applica(PIENA, perche);
       })
       .catch(function () {
@@ -196,7 +204,7 @@
         // scritta «PC not reachable» sarebbe falsa (visto in prova).
         // Idem durante un riavvio annunciato (codice 4100) anche sul telefono.
         var inRiavvio = typeof window.isInRestartMode === 'function' && window.isInRestartMode();
-        // [24/12/2026] La sonda nativa, col PC «su», dorme: la sveglia la
+        // [24/12/2026 #qta7] La sonda nativa, col PC «su», dorme: la sveglia la
         // pagina che non ha avuto risposta. Giudica lei (2 mancate e 12 s), poi
         // riserva o copia. Solo dopo una fallita: a PC acceso non parte niente.
         if (!inRiavvio || adesso() - stato.primaFallita >= RIAVVIO_MAX_MS) {

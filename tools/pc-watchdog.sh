@@ -12,14 +12,14 @@
 # affected), and recovers main alone — daemon + whisper left untouched.
 #
 # Installed via the PC user crontab:
-#   * * * * * /path/to/the-151-machine/tools/pc-watchdog.sh
+#   * * * * * ~/Projects/the-151-machine/tools/pc-watchdog.sh
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 URL="http://127.0.0.1:3170/api/health"
 ECO="$REPO/ecosystem.linux.config.js"
-PM2="$(command -v pm2 || echo "$HOME/.local/bin/pm2")"
+PM2="$HOME/.local/bin/pm2"
 LOG="$REPO/tools/pc-watchdog.log"
 LOCK="/tmp/pc-watchdog.lock"
 COOLDOWN_FILE="/tmp/pc-watchdog.last-restart"

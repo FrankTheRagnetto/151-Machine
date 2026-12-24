@@ -1,5 +1,5 @@
 'use strict';
-// Loopback-only gate for POST /api/setup — FIX 1.
+// Loopback-only gate for POST /api/setup — Council 56 FIX 1.
 // The old predicate treated the ENTIRE tailnet (100.x) as local-trusted, so any
 // device on the tailnet could create the first password WITHOUT the pairing key.
 // Now: only TRUE loopback may setup without a key; everything else (LAN, tailnet)

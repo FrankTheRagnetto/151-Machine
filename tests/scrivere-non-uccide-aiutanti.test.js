@@ -1,6 +1,6 @@
 'use strict';
 // [29/10/2026] «Gli aiutanti in sottofondo non devono morire quando il proprietario scrive,
-// e la scheda della sessione deve dire sempre la verità su di loro.»
+// e la scheda della sessione deve dire sempre la verità su di loro.» (il proprietario)
 //
 // Il fatto (28/10 23:21:26Z, sessione Upgrade): 8 aiutanti in sottofondo, uno
 // finisce, il modello riparte a scrivere; il proprietario scrive. Il telefono manda `stop`
@@ -12,7 +12,7 @@
 // LE LEGGI:
 //   A. Aiutanti vivi e modello che scrive: lo stop di un messaggio scritto NON
 //      interrompe (né interrupt né stopTask); il server risponde deferred.
-//   B. [11/11 ] Il messaggio entra SUBITO nel turno in corso (priority «next»,
+//   B. [11/11 #y7yy] Il messaggio entra SUBITO nel turno in corso (priority «next»,
 //      piegato alla prossima pausa), salvato in cronologia; gli aiutanti restano.
 //      Se il motore non sa piegarlo, aspetta come prima e parte da solo (B2).
 //   C. Senza aiutanti vivi lo stop di un messaggio scritto interrompe come prima.
@@ -30,6 +30,7 @@ process.env.SDK_BG_DEAD_MS = '30';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { testoSessionManager } = require('./fixtures/session-manager-testo'); // #98fa: session-manager e le sue parti
 const { EventEmitter } = require('events');
 
 let ok = 0, failed = 0;
@@ -80,13 +81,13 @@ function presa(sid) {
     globalReplayedSet: new Set(), serverState: { BUILD_HASH: 'b', CODE_HASH: 'c', DEPLOY_HASH: 'd' }, SERVER_BOOT: 1,
   };
   const wss = new EventEmitter(); wss.clients = new Set();
-  setupWsHandler(wss, deps);
+  const { consegnaDalServer } = setupWsHandler(wss, deps);
   const ws = new EventEmitter(); const sent = [];
   ws.send = (x) => sent.push(JSON.parse(x)); ws.close = () => {}; ws.ping = () => {}; ws.terminate = () => {};
   wss.emit('connection', ws, { url: '/?token=x', headers: { host: 'localhost' }, socket: { remoteAddress: '127.0.0.1' } });
   ws.emit('message', JSON.stringify({ type: 'join', sessionId: sid }), false);
   const emit = (o) => ws.emit('message', JSON.stringify(o), false);
-  return { sent, spawned, emit };
+  return { sent, spawned, emit, consegna: consegnaDalServer };
 }
 
 // Il motore vero apre il turno nuovo sulla sessione calda finta.
@@ -120,7 +121,7 @@ function turnoCheParla(sid, w) {
       check(!t._closed && mgr.isSessionBusy(sess.id), '(A) il turno che sta scrivendo continua');
       const st = p.sent.find((m) => m.type === 'stopped');
       check(!!st && st.stopped === false && st.deferred === true, '(A) il server dice al telefono «aspetta» (deferred), non «fermato»');
-      // [11/11/2026 ] Prima il messaggio aspettava la FINE del turno (98 min l'11/11, perso al riavvio):
+      // [11/11/2026 #y7yy] Prima il messaggio aspettava la FINE del turno (98 min l'11/11, perso al riavvio):
       // ora entra SUBITO nell'input del CLI con priority 'next' (piegato alla prossima pausa fra strumenti).
       const piegato = w.pushed.find((m) => m && m.message && /ciao, intanto/.test(String(m.message.content)));
       check(!!piegato && piegato.priority === 'next', '(A) il messaggio entra subito nel turno in corso, priority «next»');
@@ -159,6 +160,36 @@ function turnoCheParla(sid, w) {
       check(w.bgTasks.length === 3 && w.stopped.length === 0, '(B2) i 3 aiutanti sono ancora vivi');
       check(p.spawned.length === 1 && mgr.isSessionBusy(sess.id), '(B2) il turno nuovo è attaccato al flusso');
       void t;
+    }
+    // ---- H (#auk5, 24/12): un messaggio «che aspetta» (da un'altra sessione) a modello già FERMO ----
+    // Il segnale «ha smesso di parlare» era già passato: restava in coda fino al turno dopo (visti 28 minuti).
+    {
+      const sess = mgr.create({ title: 'trattenuti', workingDirectory: tmp });
+      const w = warm(sess.id);
+      const t = turnoCheParla(sess.id, w);
+      route(w, agenti('a1'));
+      route(w, result); // il modello ha finito di parlare: il turno aspetta il suo aiutante
+      await pausa(5);
+      check(t.isIdleHold() && mgr.isSessionBusy(sess.id), '(H) turno fermo sul suo aiutante: la sessione risulta ancora «occupata»');
+      const p = presa(sess.id);
+      const esito = p.consegna(sess.id, '[Message from /devices] via libera', 'manda-h1', [], { aspetta: true });
+      await pausa(5);
+      const entrato = w.pushed.filter((m) => m && m.message && /via libera/.test(String(m.message.content)));
+      check(esito === 'in-attesa' && entrato.length === 1 && !mgr.hasWaitingMessages(sess.id) && p.spawned.length === 1, '(H) non resta trattenuto: parte subito, una volta, in un turno nuovo');
+      check(w.interrupts === 0 && w.stopped.length === 0 && w.bgTasks.length === 1, "(H) senza interrompere niente: l'aiutante resta vivo");
+      // mentre il modello PARLA un messaggio «che aspetta» non entra e non interrompe: parte quando smette
+      const sess2 = mgr.create({ title: 'trattenuti-parla', workingDirectory: tmp });
+      const w2 = warm(sess2.id);
+      turnoCheParla(sess2.id, w2);
+      route(w2, agenti('a1'));
+      route(w2, parla);
+      const p2 = presa(sess2.id);
+      p2.consegna(sess2.id, '[Message from /devices] aspetto te', 'manda-h2', [], { aspetta: true });
+      await pausa(5);
+      check(mgr.hasWaitingMessages(sess2.id) && w2.pushed.length === 0 && w2.interrupts === 0, '(H) se il modello parla resta in coda, senza piegarsi nel turno né interrompere');
+      route(w2, result);
+      await pausa(5);
+      check(!mgr.hasWaitingMessages(sess2.id) && w2.pushed.some((m) => /aspetto te/.test(String(m && m.message && m.message.content))), '(H) e parte appena smette');
     }
     // ---- C: senza aiutanti, scrivere interrompe come prima ----
     {
@@ -213,14 +244,15 @@ function turnoCheParla(sid, w) {
     }
     // ---- fili: index.js e la lista sessioni portano «stopped» al telefono ----
     {
-      const idx = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.js'), 'utf8');
+      const idx = require('./fixtures/server-testo').serverTesto();
       check(/backgroundStopped|stopped:\s*info\.stopped/.test(idx), '(fili) index.js manda il conto dei fermati nel session_background');
-      const sm = fs.readFileSync(path.join(__dirname, '..', 'server', 'session-manager.js'), 'utf8');
+      const sm = testoSessionManager();
       check(/backgroundStopped/.test(sm), '(fili) la lista delle sessioni porta backgroundStopped');
       const inp = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'input.js'), 'utf8');
-      const wsc = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'ws.js'), 'utf8');
+      const wsc = require('./fixtures/sorgenti').wsConRami() /* #98fa: ws.js e i suoi rami */;
       check(/_stopResolve\(msg\)/.test(wsc), '(fili) il telefono passa la risposta dello stop (deferred) a chi scrive');
-      const i0 = inp.indexOf('stopAck.deferred'), i1 = inp.indexOf('*[Stopped]*');
+      // #vh13 (13/12): la bolla fermata si chiude in chat.js (chiudiBollaFermata, che scrive «[Stopped by user]»).
+      const i0 = inp.indexOf('stopAck.deferred'), i1 = inp.indexOf('window.chiudiBollaFermata(');
       check(i0 > 0 && i1 > i0 && /content: text,/.test(inp.slice(i0, i1)), '(fili) deferred → niente «[Stopped]», il testo parte senza «INTERRUPTION»');
     }
   } finally {

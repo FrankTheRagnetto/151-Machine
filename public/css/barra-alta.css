@@ -1,0 +1,194 @@
+    /* --- Main Chat Area --- */
+    #main {
+      flex: 1;
+      min-width: 0; /* prevent flex child from overflowing */
+      min-height: 0; /* allow flex shrink within #app */
+      height: 100%; /* explicit height constraint — required for WebView input visibility */
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative; /* Positioning context for absolute children
+        so their top/left resolve against #main, not #app. */
+    }
+
+    /* #lab-panel rules removed 2026-08-16 — Lab view retired from index.html. */
+
+    #header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      padding-top: calc(10px + var(--top-inset));
+      /* "La fascia non copre bene" (2026-08-20 round 3, punto 6). At 0.85 the
+         band composited to rgb(13,9,31) over a body of rgb(8,6,26): a barely
+         lighter smear that read as not covering. 0.96 keeps the blur but lets
+         the band actually be a band.
+         [10/11/2026 BATTERIA #txf3] Senza sfocatura: dietro la fascia c'è solo
+         lo sfondo fermo, e a 0.96 la sfocatura non si vedeva; costava una
+         passata di GPU a ogni fotogramma. */
+      background: rgba(14, 10, 32, 0.96);
+      min-height: 50px;
+      max-width: 100%;
+      overflow: hidden;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      /* NO border-bottom here on purpose. That 1px rgba(var(--border-rgb),0.1)
+         was the "bordino nero": an absolutely-positioned ::after resolves
+         bottom:0 against the PADDING box, so the glow bar sat ON TOP of the
+         border and left the near-black border showing as a separate hairline
+         underneath it — two lines where the design has one. The single line is
+         now drawn by ::after below. */
+    }
+
+    /* The one line that closes the header — doubles as the context health glow.
+       Default is --divider, the SAME token as the pills-zone line (punto 5), so
+       the two dividers in the top strip are identical (punto 6: "una riga
+       divisoria pulita come al punto 5"). --context-glow-color lo scriveva
+       plugins/context-manager, tolto il 2026-09-10: oggi nessuno lo imposta,
+       quindi vale SEMPRE il ripiego --divider. La var() resta perché il ripiego
+       è già la strada giusta, non perché aspetti qualcuno.
+       Round 4 punto 1: thickness comes from --divider-w, so this line and the
+       pills-zone border-bottom are the same weight by construction. */
+    #header::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: var(--divider-w);
+      background: var(--divider);
+      transition: background 1s ease;
+    }
+
+    #menu-btn {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 18px;
+      cursor: pointer;
+      padding: 10px;
+      min-width: 44px;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      transition: background 0.15s;
+      flex-shrink: 0;
+    }
+
+    #menu-btn:active { background: var(--surface2); }
+
+    #header-title {
+      flex: 1;
+      font-size: 15px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      /* 2026-08-16: left-aligned in the slot freed by the retired Lab button —
+         The owner never liked the session name centered. The empty-view "151"
+         emblem stays centered via the #app.view-empty override below. */
+      text-align: left;
+      padding-left: 2px;
+      cursor: pointer;
+      letter-spacing: -0.2px;
+    }
+
+    /* Model chip on the SESSION NAME ROW (2026-08-20). Built by topbar.js
+       (ensureModelChip) and inserted right after #header-title. It carries the
+       .tb-chip/.tb-pill classes from the days of the status bar (gone since
+       2026-10-16); it is styled here, and only here. */
+    #header-model-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      max-width: 40%;
+      margin-left: 8px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.1px;
+      white-space: nowrap;
+      overflow: hidden;
+      color: var(--accent-bright, var(--accent));
+      background: rgba(var(--accent-rgb), 0.10);
+      border: 1px solid rgba(var(--accent-rgb), 0.22);
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    #header-model-chip:hover {
+      background: rgba(var(--accent-rgb), 0.16);
+      border-color: rgba(var(--accent-rgb), 0.34);
+    }
+    #header-model-chip:active { background: rgba(var(--accent-rgb), 0.22); }
+    /* .tb-ico rules deleted 2026-08-20 round 2, punto 1 — the chip renders the
+       model NAME only, so there is no icon element left to style. */
+    #header-model-chip .tb-val {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* No open session ⇒ no model to show. */
+    #app.view-empty #header-model-chip { display: none; }
+
+    /* [24/12/2026 #qta7] «Backup PC»: c'è solo sulla pagina servita dalla riserva
+       (origin-badge.js segnaRiserva). Etichetta, non bottone. Sta subito dopo il
+       menu; margin-right:auto la tiene a sinistra quando il titolo è assoluto
+       (vista vuota), se no finirebbe sotto il «151» al centro. */
+    #segno-riserva {
+      flex-shrink: 0;
+      margin-right: auto;
+      padding: 3px 9px;
+      border-radius: var(--r-pill);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+      line-height: 1.5;
+      white-space: nowrap;
+      color: var(--orange);
+      background: rgba(var(--orange-rgb), 0.10);
+      border: 1px solid rgba(var(--orange-rgb), 0.28);
+      pointer-events: none;
+    }
+    #app.view-session #segno-riserva + #header-title { padding-left: var(--space-2); }
+    /* La riga che spiega dove sono le chat si deve leggere (i vuoti di sempre sono al 35-50%). */
+    html[data-riserva] #session-list .session-group-empty,
+    html[data-riserva] #empty-state p { opacity: 1; font-size: var(--fs-sm); font-style: normal; letter-spacing: 0; }
+
+    /* New-session screen: pin the "151" emblem to the true centre of the
+       header (the buttons on each side are unequal widths, so the normal
+       flex:1 centring lands it off-centre). Scoped to the empty view only —
+       session-view titles keep their flex behaviour. */
+    #app.view-empty #header-title {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      flex: 0 0 auto;
+      width: auto;
+      max-width: 60%;
+      pointer-events: none;
+    }
+    #app.view-empty .header-emblem {
+      font-size: 13px;
+      padding: 4px 13px;
+      letter-spacing: 2px;
+      box-shadow: 0 2px 12px rgba(var(--accent-rgb), 0.35);
+    }
+
+
+    .header-emblem {
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(135deg, var(--accent), var(--cyan));
+      padding: 3px 9px;
+      border-radius: 6px;
+      letter-spacing: 1.5px;
+    }
+
+

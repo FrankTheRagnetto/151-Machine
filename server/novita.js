@@ -1,5 +1,5 @@
 'use strict';
-// Le novità dopo una consegna.
+// Le novità dopo una consegna (il proprietario 14/10/2026: «un muro di testo tecnico»).
 //
 // Prima /api/changelog mostrava i titoli dei commit: gergo, numeri delle prove,
 // fino a 10 righe lunghe. Adesso la finestra mostra SOLO le righe scritte per

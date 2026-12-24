@@ -1,0 +1,215 @@
+﻿
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    button, input, textarea, select { font-family: inherit; }
+
+    :root {
+      /* === SAFE AREA — works on iOS via env(), on Android via JS-injected var === */
+      --top-inset: max(env(safe-area-inset-top, 0px), var(--android-inset-top, 0px));
+      --bottom-inset: env(safe-area-inset-bottom, 0px);
+      /* Updated by input.js from visualViewport + Capacitor Keyboard events.
+         Used as a defensive lift for the composer when Android adjustResize
+         doesn't fire on app resume (keyboard already open before backgrounding). */
+      --keyboard-height: 0px;
+      /* === PALETTE (default: Purple Cosmos) === */
+      --bg: #08061a;
+      --bg-deep: #060414;
+      --surface: rgba(14, 10, 32, 0.75);
+      --surface2: rgba(26, 18, 56, 0.45);
+      --surface-tool: rgba(18, 12, 40, 0.7);
+      --surface-code: rgba(4, 2, 14, 0.92);
+      --border: rgba(var(--border-rgb), 0.15);
+      --border-bright: rgba(var(--border-rgb), 0.3);
+      --text: #e8e4f4;
+      --text-dim: #a99dd4;
+      --text-code: #d4cef0;
+      --accent: #a78bfa;
+      --accent2: #c084fc;
+      --accent-bright: #b99cff;
+      --accent-glow: rgba(var(--glow-rgb), 0.12);
+      --cyan: #7dd3fc;
+      --green: #34d399;
+      --orange: #fbbf24;
+      --gold: #f5c542;
+      --gold-rgb: 245, 197, 66;
+      --obsidian: #7f6df2; /* #fr09: Obsidian's classic purple (its long-time accent), the note card on Today */
+      --obsidian-rgb: 127, 109, 242;
+      --claude-orange: #e8875f; /* #cl09: done by Claude (Today's orange tick); --orange is amber */
+      --red: #f87171;
+      --radius: 18px;
+      /* Ambient blob colors (themeable) */
+      --blob-top: rgba(var(--accent-bright-rgb),0.07);
+      --blob-bottom: rgba(var(--teal-rgb),0.05);
+      /* RGB channels for themed opacity — usage: rgba(var(--accent-rgb), 0.15) */
+      --accent-rgb: 139, 92, 246;
+      --border-rgb: 130, 100, 220;
+      /* ONE divider line for the whole top strip (2026-08-20 round 3, punti 5+6).
+         Both the boundary under the pills zone and the boundary under the
+         session header use this exact pair of tokens, so the two lines are
+         identical by construction and can never drift apart again. The old
+         values were an effectively invisible rgba(255,255,255,0.04) and an
+         equally invisible rgba(var(--border-rgb),0.1).
+         ROUND 4 punto 1: at 0.28/1px they read as hairlines on the phone, so
+         BOTH dimensions move together — 0.28 → 0.42 alpha and 1px → 2px. The
+         width is a token too, otherwise the two call sites (a border-bottom and
+         an ::after height) would each need editing by hand and would drift. */
+      --divider: rgba(var(--border-rgb), 0.42);
+      --divider-w: 2px;
+      --glow-rgb: 147, 120, 240;
+      --accent-bright-rgb: 167, 139, 250;
+      --cyan-rgb: 125, 211, 252;
+      --teal-rgb: 45, 212, 191;
+      /* Status channels, same values as --green/--orange/--red above, for tinted
+         fills and borders (Updates plugin, 16/10/2026). Change both together. */
+      --green-rgb: 52, 211, 153;
+      --orange-rgb: 251, 191, 36;
+      --red-rgb: 248, 113, 113;
+      /* === FLEET AGENT COLORS (single source of truth — Council P1) === */
+      /* Base agent colors + rgb channels for rgba glow/dot/aura tints.
+         Usage: color: var(--agent-council); rgba(var(--agent-council-rgb), 0.3) */
+      --agent-director: #facc15;
+      --agent-council:  #2979ff;
+      --agent-director-rgb: 250, 204, 21;
+      --agent-council-rgb: 41, 121, 255;
+      --mono: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+      --font: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+
+      /* === DESIGN TOKENS v2 (added 2026-05-23, Stage 1 of UI refresh) === */
+      /* Additive — existing tokens above unchanged. Stages 2-8 migrate to these. */
+
+      /* Spacing scale (4px base unit) */
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
+      --space-7: 32px;
+      --space-8: 48px;
+
+      /* Radius scale */
+      --r-xs: 4px;
+      --r-sm: 6px;
+      --r-md: 10px;
+      --r-lg: 14px;
+      --r-xl: 18px;    /* matches existing --radius */
+      --r-pill: 999px;
+
+      /* Shadow scale */
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35);
+      --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
+      --shadow-glow: 0 0 16px rgba(var(--glow-rgb), 0.25);
+
+      /* Motion */
+      --motion-fast: 150ms;
+      --motion-base: 220ms;
+      --motion-slow: 360ms;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+      /* Z-index scale */
+      --z-base: 1;
+      --z-sticky: 10;
+      --z-overlay: 50;
+      /* #k44g: le conferme (UI) sopra ogni finestra, anche il giorno (9500) e le sue foto (9700); gli
+         avvisi sopra anche a loro. Più su restano riavvio (9999), avvio (10000) e password (10050). */
+      --z-modal: 9800;
+      --z-toast: 9900;
+      /* Popovers that must sit above the sidebars (851) — the usage popup
+         opens from the Sessions heading too (2026-10-16). */
+      --z-popover: 900;
+
+      /* Font size scale */
+      --fs-xs: 11px;
+      --fs-sm: 13px;
+      --fs-base: 15px;   /* matches body */
+      --fs-md: 17px;
+      --fs-lg: 20px;
+      --fs-xl: 24px;
+    }
+
+    html, body {
+      height: 100%;
+      height: 100vh; /* NOT dvh — dvh shrinks when keyboard opens, hiding the header */
+      width: 100%;
+      max-width: 100vw;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 1.5;
+      overflow: hidden;
+      -webkit-user-select: text;
+      user-select: text;
+      transition: background 0.5s ease, color 0.4s ease;
+    }
+
+    /* === V2 GLASS — Ambient color blobs (themed via CSS vars) === */
+    body::before {
+      content: '';
+      position: fixed;
+      width: 600px; height: 600px;
+      top: -180px; right: -120px;
+      background: radial-gradient(circle, var(--blob-top) 0%, transparent 65%);
+      pointer-events: none;
+      z-index: 0;
+      transition: background 0.6s ease;
+    }
+    body::after {
+      content: '';
+      position: fixed;
+      width: 550px; height: 550px;
+      bottom: -150px; left: -100px;
+      background: radial-gradient(circle, var(--blob-bottom) 0%, transparent 65%);
+      pointer-events: none;
+      z-index: 0;
+      transition: background 0.6s ease;
+    }
+    /* Ambient atmosphere layer — Purple Cosmos (permanent) */
+    #ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse at 75% 5%, rgba(120,60,220,0.1) 0%, transparent 50%),
+        radial-gradient(ellipse at 15% 85%, rgba(30,180,200,0.07) 0%, transparent 45%),
+        radial-gradient(circle at 90% 60%, rgba(180,100,255,0.04) 0%, transparent 35%),
+        radial-gradient(circle at 5% 30%, rgba(80,40,160,0.05) 0%, transparent 30%);
+    }
+
+    /* [23/12/2026 #tx3d] «Riduci movimento» acceso sul dispositivo: niente si muove, da nessuna parte
+       (plugin compresi). Non `none`: così ogni animazione arriva subito alla fine e gli eventi di fine
+       scattano lo stesso. Gli scorrimenti da script: menoMovimento() in core.js. */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-delay: 0s !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        transition-delay: 0s !important;
+      }
+    }
+
+    /* [2026-09-30] Telefono nativo: la cornice È l'area visibile sopra la
+       tastiera (altezza e posizione dal visualViewport, js/input.js fitShell).
+       Niente 100vh, niente margini che rincorrono la tastiera. */
+    body.vv-shell #app {
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: var(--app-top, 0px);
+      height: var(--app-h, 100vh) !important;
+    }
+
+    #app {
+      display: flex;
+      height: 100%;
+      height: 100vh; /* NOT dvh — dvh shrinks when keyboard opens, hiding the header */
+      width: 100%;
+      max-width: 100vw;
+      overflow: hidden;
+      position: relative;
+      isolation: isolate; /* stacking context without z-index — sidebars still layer above */
+    }
+

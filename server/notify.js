@@ -1,12 +1,12 @@
 'use strict';
 // POST /api/notify — outbound notification channel (toast on every connected
 // client). The endpoint was documented in the /notify-user skill and called by
-// the backup scripts but never existed
+// tools/backup-pi.sh + another project's database backup script but never existed
 // (2026-08-12 audit). Extracted here (same pattern as setup-auth.js) so the
 // exact shipped handler can be integration-tested without booting index.js.
 //
 // Auth: callers curl from loopback WITHOUT a JWT, so true loopback is trusted —
-// same trust rule as /api/setup. Anything else needs a Bearer token.
+// same trust rule as /api/setup (Council 56). Anything else needs a Bearer token.
 // Delivery: WS broadcast {type:'notify'} → ws.js shows the existing #general-toast.
 
 const VARIANTS = ['success', 'info', 'warning', 'error'];

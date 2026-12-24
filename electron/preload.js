@@ -3,14 +3,11 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // Seed the owner token into localStorage BEFORE the page's own scripts run, so
 // the desktop window lands authenticated. Same key the web/phone path uses
-// (public/js/auth.js -> '151-terminal-token'). Token is passed from main.js via
-// webPreferences.additionalArguments.
+// (public/js/auth.js -> '151-terminal-token'). Token comes from main.js over a
+// synchronous IPC (not argv: a renderer's command line is visible to `ps`).
 try {
-  const arg = (process.argv || []).find((a) => a.startsWith('--owner-token='));
-  if (arg) {
-    const token = arg.slice('--owner-token='.length);
-    if (token) window.localStorage.setItem('151-terminal-token', token);
-  }
+  const token = ipcRenderer.sendSync('owner-token');
+  if (token) window.localStorage.setItem('151-terminal-token', token);
 } catch (_) { /* non-fatal: fall back to the normal login screen */ }
 
 // Minimal native bridge (harvested from machine-core): the renderer can ask the

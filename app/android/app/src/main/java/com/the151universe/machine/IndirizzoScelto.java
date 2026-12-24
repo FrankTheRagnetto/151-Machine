@@ -3,12 +3,12 @@ package com.the151universe.machine;
 import java.net.InetAddress;
 
 /**
- * L'indirizzo del PC scelto da chi usa l'app [24/12/2026].
+ * L'indirizzo del PC scelto da chi usa l'app [24/12/2026 #mp7v].
  *
  * L'app che esce in pubblico ha in capacitor.config.json un indirizzo di
  * FABBRICA finto (un nome sotto «example»): non è il PC di nessuno. Lì, e solo
  * lì, l'indirizzo lo scrive chi usa l'app al primo avvio (SchermoIndirizzo) e
- * resta nel telefono. Con un indirizzo di fabbrica vero (un'app costruita in casa, col proprio PC nella config) questa
+ * resta nel telefono. Con un indirizzo di fabbrica vero (un'app costruita per sé, col proprio PC nella config) questa
  * classe non decide niente: nessuna domanda, nessuna lettura.
  *
  * Le regole di /hack (20/12/2026): la pagina che arriva da quell'indirizzo

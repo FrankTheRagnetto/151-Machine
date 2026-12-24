@@ -1,29 +1,24 @@
 /**
- * The 151 Machine — Super agents.
+ * The 151 Machine — Super agents (il proprietario 12/11/2026, #5dtk, giro #gz7w).
  * «Vuole decidere lui quali agenti sono super … cambiarne colori e icone, da una
  * raccolta di icone.» Una pagina in fondo al pannello dei plugin (il proprietario: «nella
- * sidebar plugins in fondo, tanto è vuota»): in alto i suoi super agenti (la
- * scheda speciale del file delle squadre, se c'è, resta sempre), ognuno si
- * toglie o si sposta; sotto «Add a super agent»
+ * sidebar plugins in fondo, tanto è vuota»): in alto i suoi super agenti (il
+ * Director c'è sempre), ognuno si toglie o si sposta; sotto «Add a super agent»
  * con ogni agente che c'è (GET /agents, plugins/super-agents/server.js). Tocco
  * sulla riga = colore e icona sotto di lei. Si salva nelle impostazioni del plugin (POST /api/plugins/super-agents/
  * settings, _registry.json) e sul telefono (localStorage), e la barra a sinistra
- * si ridisegna subito (window.applySuperAgents, public/js/sessions.js).
+ * si ridisegna subito (window.applySuperAgents, public/js/sessioni-launcher.js).
  * Prova: tests/super-agenti.test.js.
  */
 (function () {
   'use strict';
   var PLUGIN_ID = 'super-agents';
-  // L'icona di partenza di un agente appena aggiunto: quella che il file delle
-  // squadre gli dà (teams o super), altrimenti la bolla; poi la sceglie chi usa l'app.
-  function iconaDi(k) {
-    var q = window.squadre || {};
-    var x = (q.super && q.super[k]) || (q.teams && q.teams[k]) || {};
-    return (x.icon && window.IC && window.IC[x.icon]) ? x.icon : 'messageCircle';
-  }
-  function speciale() { return window.superSpeciale ? window.superSpeciale() : null; }
+  // L'icona di partenza di un agente appena aggiunto (poi la sceglie il proprietario).
+  var ICONA_DI = { director: 'sun', stormer: 'storm', council: 'scale', games: 'gamepad', dj: 'music', website: 'globe', devices: 'cpu',
+    hack: 'shield', school: 'graduationCap', obsidian: 'bookOpen', money: 'fileText', apps: 'package', harvest: 'search',
+    upgrade: 'wrench', overseer: 'eye', designer: 'eye', '3dprinting': 'package', github: 'terminal' };
   var COLORI = ['#facc15', '#fb923c', '#f87171', '#f0abfc', '#c084fc', '#a78bfa', '#2979ff', '#38bdf8', '#34d399', '#83f52c', '#e5e7eb'];
-  var ICONE = ['sun', 'scale', 'brain', 'eye', 'shield', 'cpu', 'gamepad', 'music', 'globe', 'bookOpen', 'graduationCap',
+  var ICONE = ['sun', 'storm', 'scale', 'brain', 'eye', 'shield', 'cpu', 'gamepad', 'music', 'globe', 'bookOpen', 'graduationCap',
     'wrench', 'gear', 'search', 'terminal', 'package', 'messageCircle', 'fileText', 'broom', 'power', 'paperclip'];
 
   function call(path, opts) {
@@ -36,7 +31,7 @@
   function scelte(cfg) { return window.superScelte ? window.superScelte(cfg) : (cfg || {}); }
 
   // Pura: le scelte → l'HTML della pagina (la prova la legge in node).
-  // [12/11 the owner «so ugly and unclear», poi «no way to remove or add»] I suoi super
+  // [12/11 il proprietario «so ugly and unclear», poi «no way to remove or add»] I suoi super
   // agenti in una lista: icona nel suo colore, nome, «Remove». Tocco sulla riga →
   // sotto di lei «Color», «Icon» e l'ordine. In fondo «Add a super agent».
   function ordinati(s) {
@@ -48,7 +43,7 @@
     var h = '<div class="sa-wrap"><p class="sa-lede">Pinned at the top of your sessions. Tap one to change its color, icon or place.</p>' +
       '<p class="sa-lab sa-top">Your super agents</p><div class="sa-list">';
     miei.forEach(function (k, i) {
-      var a = s[k], dir = k === speciale(), open = aperto === k;
+      var a = s[k], dir = k === 'director', open = aperto === k;
       h += '<div class="sa-item' + (open ? ' open' : '') + '" style="--sa-c:' + esc(a.color) + '">' +
         '<button type="button" class="sa-row" data-act="open" data-agent="' + k + '" aria-expanded="' + open + '">' +
           '<span class="sa-ic">' + (IC[a.icon] || '') + '</span>' +
@@ -62,7 +57,7 @@
               return '<button type="button" class="sa-icn' + (n === a.icon ? ' on' : '') + '" data-act="icon" data-agent="' + k + '" data-v="' + n + '" aria-label="Icon ' + n + '">' + IC[n] + '</button>';
             }).join('') + '</div>' +
             (dir ? '' : '<div class="sa-acts">' +
-              (i > (miei[0] === speciale() ? 1 : 0) ? '<button type="button" class="sa-btn" data-act="up" data-agent="' + k + '">Move up</button>' : '') +
+              (i > 1 ? '<button type="button" class="sa-btn" data-act="up" data-agent="' + k + '">Move up</button>' : '') +
               (i < miei.length - 1 ? '<button type="button" class="sa-btn" data-act="down" data-agent="' + k + '">Move down</button>' : '') +
               '<button type="button" class="sa-btn sa-del" data-act="remove" data-agent="' + k + '">Remove</button></div>') +
             '</div>'
@@ -80,7 +75,7 @@
           : !altri.length ? '<p class="sa-empty">Every agent is already a super agent.</p>'
           : altri.map(function (x) {
               return '<button type="button" class="sa-row sa-pick" data-act="add" data-agent="' + esc(x.key) + '" data-v="' + esc(x.name) + '">' +
-                '<span class="sa-ic sa-ic-off">' + (IC[iconaDi(x.key)] || '') + '</span>' +
+                '<span class="sa-ic sa-ic-off">' + (IC[ICONA_DI[x.key] || 'messageCircle'] || '') + '</span>' +
                 '<span class="sa-txt"><b>' + esc(x.name) + '</b><small>' + esc(x.command) + '</small></span><span class="sa-plus">+</span></button>';
             }).join('')) +
         '</div><button type="button" class="sa-add sa-done" data-act="add-close">Done</button>';
@@ -134,16 +129,15 @@
   // Pura: un gesto sulle scelte → le scelte nuove (la prova la usa in node).
   function gesto(s, act, k, v) {
     s = JSON.parse(JSON.stringify(s));
-    var sk = speciale();
-    var miei = ordinati(s).filter(function (x) { return x !== sk; });
+    var miei = ordinati(s).filter(function (x) { return x !== 'director'; });
     var usati = miei.map(function (x) { return s[x].color; });
     if (act === 'add') {
       var prima = s[k] || {};
       s[k] = { on: true, name: v || prima.name || k, pos: miei.length ? s[miei[miei.length - 1]].pos + 1 : 1,
         color: prima.color || COLORI.filter(function (c) { return usati.indexOf(c) < 0; })[0] || COLORI[5],
-        icon: prima.icon || iconaDi(k) };
+        icon: prima.icon || ICONA_DI[k] || 'messageCircle' };
     }
-    if (act === 'remove' && k !== sk && s[k]) s[k].on = false;
+    if (act === 'remove' && k !== 'director' && s[k]) s[k].on = false;
     if ((act === 'up' || act === 'down') && s[k]) {
       var i = miei.indexOf(k), j = act === 'up' ? i - 1 : i + 1;
       if (i >= 0 && j >= 0 && j < miei.length) { var t = s[miei[j]].pos; s[miei[j]].pos = s[k].pos; s[k].pos = t; if (s[k].pos === s[miei[j]].pos) s[k].pos += act === 'up' ? -0.5 : 0.5; }
@@ -184,15 +178,27 @@
     render();
   }
 
-  // All'avvio: le scelte salvate sul PC vincono su quelle del telefono.
+  // All'avvio: le scelte salvate sul PC vincono su quelle del telefono; i nomi sono
+  // quelli della flotta (GET /agents, colori.json — #df13), mai uno scritto a mano;
+  // un agente che non esiste più (13/12, #df13) esce dalle scelte da solo.
+  function conNomi(a, catalogo) {
+    var out = JSON.parse(JSON.stringify(a || {}));
+    if (!Array.isArray(catalogo) || !catalogo.length) return out;
+    var c = {};
+    catalogo.forEach(function (x) { c[x.key] = x.name; });
+    Object.keys(out).forEach(function (k) { if (!(k in c) && k !== 'director') delete out[k]; else if (c[k]) out[k].name = c[k]; });
+    return out;
+  }
   function carica() {
-    call('/settings').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-      var a = j && (j.values || j.settings || {}).agents;
-      if (a && window.applySuperAgents) window.applySuperAgents(a, true);
-    }).catch(function () {});
+    var json = function (r) { return r.ok ? r.json() : null; };
+    Promise.all([call('/settings').then(json).catch(function () { return null; }), call('/agents').then(json).catch(function () { return null; })])
+      .then(function (r) {
+        var a = r[0] && (r[0].values || r[0].settings || {}).agents;
+        if (a && window.applySuperAgents) window.applySuperAgents(conNomi(a, r[1] && r[1].agents), true);
+      }).catch(function () {});
   }
 
-  var api = { renderInPanel: function (c) { mount(c); }, view: view, _test: { COLORI: COLORI, ICONE: ICONE, gesto: gesto } };
+  var api = { renderInPanel: function (c) { mount(c); }, view: view, _test: { COLORI: COLORI, ICONE: ICONE, gesto: gesto, conNomi: conNomi } };
   if (window.The151Machine && window.The151Machine.register) window.The151Machine.register(PLUGIN_ID, api);
   carica();
 })();

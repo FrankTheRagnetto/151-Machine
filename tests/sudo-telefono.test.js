@@ -1,4 +1,4 @@
-// Sudo dal telefono: la password chiesta sullo schermo della
+// Sudo dal telefono (il proprietario 07/11/2026): la password chiesta sullo schermo della
 // Machine quando una sessione lancia sudo senza terminale.
 //   A. server/sudo-telefono.js su un express vero, porta effimera: chiede,
 //      risponde, annulla, scade, nessuno schermo, gettone sbagliato, fuori
@@ -126,7 +126,7 @@ async function primaRichiesta(f) {
     const st = createSudoTelefono({ getWss: () => f.wss, isTokenValid: () => true, isLoopback: () => false });
     let stato = 0;
     const res = { status(c) { stato = c; return this; }, json() { return this; }, set() { return this; }, on() {} };
-    st.chiedi({ socket: { remoteAddress: '100.101.102.104' }, body: {} }, res);
+    st.chiedi({ socket: { remoteAddress: '100.101.102.103' }, body: {} }, res);
     assert.strictEqual(stato, 403);
     assert.strictEqual(f.ricevuti.length, 0, 'nessuna casella per una richiesta da fuori');
     const g = await avvia();
@@ -228,7 +228,7 @@ async function primaRichiesta(f) {
         assert.strictEqual(corri(['-kn', 'true'], { CLAUDECODE: '1' }), 'ARGS:-kn true|ASKPASS:', 'flag uniti');
         assert.strictEqual(corri(['pacman', '-Syu'], {}), 'ARGS:pacman -Syu|ASKPASS:', 'fuori da Claude: identico');
         assert.strictEqual(corri(['whoami'], { SUDO_TELEFONO: '1' }), `ARGS:-A whoami|ASKPASS:${askpass}`, '«!sudo …» dalla chat');
-        // 07/11: «sudo -n …» falliva muto e la sessione mandava il proprietario al PC.
+        // Director 07/11: «sudo -n …» falliva muto e la sessione mandava il proprietario al PC.
         const r = require('child_process').spawnSync('setsid', ['-w', guscio, '-n', 'falso'],
           { env: { PATH: process.env.PATH, CLAUDECODE: '1' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
         assert.strictEqual(r.status, 1, 'il codice d\'uscita di sudo resta');
@@ -241,7 +241,7 @@ async function primaRichiesta(f) {
     const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
     const iWs = html.indexOf('src="js/ws.js"'), iS = html.indexOf('src="js/sudo-telefono.js"');
     assert.ok(iWs > 0 && iS > iWs);
-    const ws = fs.readFileSync(path.join(ROOT, 'public/js/ws.js'), 'utf8');
+    const ws = require('./fixtures/sorgenti').wsConRami() /* #98fa: ws.js e i suoi rami */;
     assert.ok(/msg\.type === 'sudo_chiede' \|\| msg\.type === 'sudo_chiuso'[\s\S]{0,120}window\.sudoTelefono\(msg\)/.test(ws));
     const cl = fs.readFileSync(path.join(ROOT, 'public/js/sudo-telefono.js'), 'utf8');
     assert.ok(/campo\.value = '';/.test(cl), 'la password non resta nel campo');

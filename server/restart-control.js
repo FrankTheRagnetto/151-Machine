@@ -3,7 +3,7 @@
 /**
  * restart-control.js — THE single in-process restart funnel.
  *
- * STRUCTURAL RULE: every code path that intentionally bounces
+ * STRUCTURAL RULE (the owner, 2026-06-28): every code path that intentionally bounces
  * this process MUST go through `restart()`. No raw `plannedShutdown()`,
  * `closeServersAndExit()`-for-restart, `process.exit()`-to-restart, or
  * JS-spawned `pm2 restart` anywhere else. `restart()` ARMS the post-deploy

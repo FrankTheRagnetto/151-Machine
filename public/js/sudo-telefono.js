@@ -1,4 +1,4 @@
-/* The 151 Machine — la casella della password di sudo.
+/* The 151 Machine — la casella della password di sudo (il proprietario, 07/11/2026).
  * Una sessione lancia `sudo` sul PC → il server manda {type:'sudo_chiede'} a
  * ogni schermo → qui la casella. La password va SOLO in POST
  * /api/sudo/rispondi (col gettone) e il campo si svuota subito: non resta
@@ -31,6 +31,9 @@
   }
 
   function mostra(msg) {
+    // Il server rimanda le richieste aperte a ogni collegamento: se è già a schermo resta com'è,
+    // con quello che il proprietario sta scrivendo (#k44g). Dopo una password sbagliata sudo ne apre una nuova.
+    if (aperta && aperta.id === msg.id && document.getElementById('sudo-casella')) return;
     togli();
     aperta = { id: msg.id, comando: msg.comando || '' };
     // Stessa richiesta tornata subito dopo una risposta = password sbagliata.

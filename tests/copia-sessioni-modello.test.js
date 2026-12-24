@@ -1,5 +1,5 @@
 'use strict';
-// : «a volte i nomi dei modelli spariscono dalle card (resta un
+// #3jpd (il proprietario 20/10): «a volte i nomi dei modelli spariscono dalle card (resta un
 // trattino) e tornano solo chiudendo e riaprendo l'app». Una causa: la copia della
 // lista che il telefono tiene per quando il PC tace (cacheSessionList, core.js)
 // non teneva `model`; se all'apertura il PC risponde lento la lista si disegna da

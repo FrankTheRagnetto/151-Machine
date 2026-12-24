@@ -4,7 +4,7 @@
 /**
  * notifiche-una-per-sessione.test.js — le notifiche del telefono dicono il vero.
  *
- * «now I have three notifications clumped up together, but
+ * Il proprietario, 11/10/2026: «now I have three notifications clumped up together, but
  * there's only one session I need to respond to. So the notifications are
  * untrustworthy.» E l'icona: a volte lo schermo viola, a volte «a white circle
  * with an eye in the middle» (era la «i» di sistema di Android: il plugin
@@ -30,6 +30,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { cssPagina, jsPagina } = require('./fixtures/sorgenti'); // #98fa: CSS e JS della pagina, in ordine
+const { testoSessionManager } = require('./fixtures/session-manager-testo'); // #98fa: session-manager e le sue parti
 const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
@@ -84,8 +86,8 @@ console.log('\nA. una notifica per sessione');
   const t = caricaPlugin();
   ok(typeof t.win.clearSessionNotification === 'function', 'clearSessionNotification esposta');
   ok(typeof t.win.riconciliaNotifiche === 'function', 'riconciliaNotifiche esposta');
-  t.win.notifyDone('Writer finished', { force: true, sessionId: 'sess-aaa' });
-  t.win.notifyDone('Writer is requesting permission', { force: true, sessionId: 'sess-aaa' });
+  t.win.notifyDone('Director finished', { force: true, sessionId: 'sess-aaa' });
+  t.win.notifyDone('Director is requesting permission', { force: true, sessionId: 'sess-aaa' });
   t.win.notifyDone('Apps finished', { force: true, sessionId: 'sess-bbb' });
   const ids = t.chiamate.schedule.map((n) => n.id);
   ok(ids.length === 3, 'tre notifiche chieste (' + ids.length + ')');
@@ -97,7 +99,7 @@ console.log('\nA. una notifica per sessione');
      'ogni notifica: icona ic_stat_machine + viola dell\'accento');
 }
 
-console.log('\nB. sparisce quando non aspetta più l\'utente');
+console.log('\nB. sparisce quando non aspetta più il proprietario');
 {
   const t = caricaPlugin();
   t.win.notifyDone('x', { force: true, sessionId: 's1' });
@@ -119,18 +121,18 @@ console.log('\nB. sparisce quando non aspetta più l\'utente');
     { id: 'idle', status: 'idle', readAt: null },
   ]);
   const c = t2.chiamate.cancel;
-  ok(c.includes(idDi.busy), 'al lavoro → via');
+  ok(c.includes(idDi.busy), 'al lavoro (il proprietario ha risposto) → via');
   ok(c.includes(idDi.letta), 'letta altrove DOPO la notifica → via');
   ok(c.includes(idDi.sparita), 'sessione cancellata → via');
   ok(!c.includes(idDi.nonletta), 'letta PRIMA della notifica → resta (aspetta davvero)');
   ok(!c.includes(idDi.idle), 'mai letta, ferma → resta');
-  ok(Object.keys(t2.reg()).sort().join() === 'idle,nonletta', 'registro = solo chi aspetta l\'utente');
+  ok(Object.keys(t2.reg()).sort().join() === 'idle,nonletta', 'registro = solo chi aspetta il proprietario');
 
   const t3 = caricaPlugin({ visibile: true });
   t3.win.notifyDone('y', { force: true, sessionId: 'aperta' });
   t3.win.activeSessionId = 'aperta';
   t3.win.riconciliaNotifiche([{ id: 'aperta', status: 'idle' }]);
-  ok(t3.chiamate.cancel.includes(t3.chiamate.schedule[0].id), 'aperta davanti all\'utente → via');
+  ok(t3.chiamate.cancel.includes(t3.chiamate.schedule[0].id), 'aperta davanti al proprietario → via');
 
   const t4 = caricaPlugin();
   t4.win.notifyDone('z', { force: true, sessionId: 'q' });
@@ -179,7 +181,7 @@ console.log('\nD. una icona per tutte');
   ok(ln.smallIcon === 'ic_stat_machine' && fs.existsSync(path.join(ROOT, RES, 'drawable', ln.smallIcon + '.xml')),
      'configurazione: icona predefinita = un drawable che esiste (niente «i» di sistema)');
   ok(ln.iconColor.toLowerCase() === '#a78bfa', 'configurazione: viola dell\'accento');
-  const acc = (rd('public/css/main.css').match(/--accent:\s*(#[0-9a-fA-F]{6})/) || [])[1];
+  const acc = (cssPagina().match(/--accent:\s*(#[0-9a-fA-F]{6})/) || [])[1];
   ok(acc && acc.toLowerCase() === '#a78bfa', 'il viola è proprio --accent');
   const J = 'app/android/app/src/main/java/com/the151universe/machine/';
   for (const f of ['MicService.java']) { // PlaybackService uscito con Entertainment (13/10/2026)
@@ -196,26 +198,27 @@ console.log('\nD. una icona per tutte');
 
 console.log('\nE. i fili');
 {
-  const ws = rd('public/js/ws.js');
+  const ws = require('./fixtures/sorgenti').wsConRami() /* #98fa: ws.js e i suoi rami */;
   const chiamate = ws.match(/window\.notifyDone\([^;]*\);/g) || [];
-  ok(chiamate.length >= 4 && chiamate.every((c) => /sessionId/.test(c)), 'ogni notifyDone di ws.js porta la sua sessione (' + chiamate.length + ')');
+  // #cc13: via il ramo permission_request (il server non lo manda mai): 4 → 3.
+  ok(chiamate.length >= 3 && chiamate.every((c) => /sessionId/.test(c)), 'ogni notifyDone di ws.js porta la sua sessione (' + chiamate.length + ')');
   const blocco = (tipo) => { const i = ws.indexOf("msg.type === '" + tipo + "'"); return i < 0 ? '' : ws.slice(i, i + 900); };
   ok(/clearSessionNotification\(msg\.sessionId\)/.test(blocco('session_read')), 'session_read (letta altrove) → via la notifica');
   ok(/status === 'busy'[^]*clearSessionNotification\(msg\.sessionId\)/.test(blocco('session_status_changed').concat(ws.slice(ws.indexOf("msg.type === 'session_status_changed'"), ws.indexOf("msg.type === 'session_read'")))),
-     'sessione al lavoro → via la notifica');
+     'sessione al lavoro (il proprietario ha risposto) → via la notifica');
   ok(/clearSessionNotification\(msg\.sessionId\)/.test(blocco('session_deleted')), 'sessione cancellata → via la notifica');
-  const iR = ws.indexOf('function clearActiveAwaitingOnReturn'); const ritorno = ws.slice(iR, ws.indexOf('\n}\n', iR) + 3);
+  const wsr = rd('public/js/ws-ritorno.js'); const iR = wsr.indexOf('function clearActiveAwaitingOnReturn'); const ritorno = wsr.slice(iR, wsr.indexOf('\n}\n', iR) + 3);
   ok(/segnaLetta\(window\.activeSessionId\)/.test(ritorno), 'ritorno sulla pagina → letta, sempre (non solo col pallino)');
-  const ss = rd('public/js/sessions.js');
+  const ss = jsPagina();
   ok(/window\.segnaLetta = function/.test(ss) && /type: 'session_read'/.test(ss), 'segnaLetta manda session_read');
   const sw = ss.slice(ss.indexOf('window.switchSession = function'), ss.indexOf('window.switchSession = function') + 2500);
   ok(/window\.segnaLetta\(id\)/.test(sw), 'aprire una sessione → letta ovunque');
   ok(/riconciliaNotifiche\(lista\)/.test(ss), 'elenco fresco dal server → riconciliazione');
   ok(/segnaLetta\(activeSessionId\)/.test(rd('public/js/input.js')), 'rispondere → letta ovunque');
-  const sm = rd('server/session-manager.js');
+  const sm = testoSessionManager();
   ok(/markRead\(id, at = Date\.now\(\)\)/.test(sm), 'server: markRead');
   ok((sm.match(/readAt: (s|session)\.readAt \|\| null/g) || []).length === 2, 'server: readAt su disco e in /api/sessions');
-  ok(/manager\.markRead\(sid\)/.test(rd('server/ws-handler.js')), 'server: session_read lo ricorda');
+  ok(/manager\.markRead\(sid[,)]/.test(rd('server/ws-handler.js')), 'server: session_read lo ricorda');
 }
 
 console.log('\nF. tocco sulla notifica → QUELLA sessione');

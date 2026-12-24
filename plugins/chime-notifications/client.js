@@ -14,7 +14,6 @@
 (function() {
   var _audioCtx = null;
   var _localNotifPlugin = null;
-  var _localNotifReady = false;
   var _localNotifId = 100; // start high to avoid conflicts with pending IDs
   var _pendingNotifId = null; // ID of the "response ready" scheduled notification (= idPerSessione)
 
@@ -76,9 +75,7 @@
     if (!isNotifEnabled()) return;
     var plugin = getLocalNotifications();
     if (plugin) {
-      plugin.requestPermissions().then(function(result) {
-        _localNotifReady = result.display === 'granted';
-      }).catch(function(e) {});
+      plugin.requestPermissions().catch(function(e) {});
     } else if ('Notification' in window && Notification.permission === 'default') {
       // [12/10/2026] Il browser accetta la richiesta solo dentro un gesto
       // dell'utente (Firefox lo grida in console a ogni avvio): si chiede al
@@ -101,7 +98,7 @@
   }
   var _webPermAsked = false;
 
-  // --- Una notifica per sessione ---
+  // --- Una notifica per sessione (il proprietario, 11/10/2026) ---
   // «le notifiche mentono»: tre notifiche ammucchiate per una sola sessione da
   // rispondere. Regola: al massimo UNA notifica per sessione (stesso numero =
   // Android sostituisce la vecchia) e sparisce quando la sessione è aperta o
@@ -110,7 +107,7 @@
   // dell'app (anche dopo che Samsung l'ha uccisa) riconciliaNotifiche()
   // toglie quelle che non aspettano più il proprietario.
   var ICONA = 'ic_stat_machine';     // res/drawable/ic_stat_machine.xml
-  var COLORE = '#a78bfa';             // --accent di public/css/main.css
+  var COLORE = '#a78bfa';             // --accent di public/css/base.css
   var REGISTRO = '151-notifiche-sessioni';
   var _pendingSid = null;             // sessione della notifica «di riserva» a 3 minuti
 
@@ -267,7 +264,7 @@
     _pendingSid = null;
   }
 
-  // --- Tocco sulla notifica → QUELLA sessione ---
+  // --- Tocco sulla notifica → QUELLA sessione (il proprietario, 11/10/2026) ---
   // «it doesn't bring me to the session that responded. It just opens the app».
   // Ogni notifica di sessione porta extra.sessionId; il tocco arriva come
   // evento del plugin, anche ad app chiusa (Capacitor lo tiene da parte finché

@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * LA MODALITÀ OFFLINE, lato telefono (2026-10-07, seconda versione).
  *
- * il proprietario: «una sola interfaccia, sempre la Machine di sempre». Quindi niente
+ * Il proprietario: «una sola interfaccia, sempre la Machine di sempre». Quindi niente
  * pagina a parte: quando il Raspberry Pi non risponde, il telefono serve LA
  * STESSA app dalla copia che l'APK ha dentro (assets/public, messa lì da
  * `npx cap sync`), allo STESSO indirizzo del Pi. Stessa origine vuol dire:
@@ -79,7 +79,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   · PONTE `AndroidRete` (nessun segreto, /hack 07/10): piRaggiungibile(),
  *     paginaDalTelefono(). (1.20, 12/10: tolti apri(slug) e internet(), che
  *     servivano solo ai 4 siti della scuola — tolti dal proprietario.)
- *   · [24/12/2026] RISERVA: «il Pi» qui sotto è l'host IN USO, il PC
+ *   · [24/12/2026 #qta7] RISERVA: «il Pi» qui sotto è l'host IN USO, il PC
  *     principale o quello di riserva. L'altro si sonda (stesso /api/health,
  *     stesso tetto) solo quando il principale è giù; SceltaHost dice quando
  *     passare, MainActivity.passa lo fa. A principale su non parte niente.
@@ -110,14 +110,14 @@ public class OfflineBridge {
     private volatile Bridge bridge;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService sonde = Executors.newCachedThreadPool();
-    /** L'host in uso (principale o riserva) e l'altro (null = non c'è). */
+    /** L'host in uso (#qta7: principale o riserva) e l'altro (null = non c'è). */
     private final String urlPi;
     private final String urlAltro;
     private final SceltaHost scelta;
     private final String hostPi;
     private final String schemaPi;
     private final int portaPi;
-    /** [24/12/2026] Indirizzo scelto da chi usa l'app: «su» solo se il nome porta dentro Tailscale. */
+    /** [24/12/2026 #mp7v] Indirizzo scelto da chi usa l'app: «su» solo se il nome porta dentro Tailscale. */
     private final boolean soloTailnet;
 
     /** null = non so ancora; true/false = ultima risposta della sonda. */
@@ -140,7 +140,7 @@ public class OfflineBridge {
 
     /**
      * Da MainActivity.onCreate PRIMA di super.onCreate, con server.url letto
-     * dalla config: [01/12/2026] la prima sonda parte subito e lavora
+     * dalla config: [01/12/2026 #ta01] la prima sonda parte subito e lavora
      * mentre Capacitor monta la WebView (~0,85 s misurati sul tablet), così
      * col PC irraggiungibile la copia è a schermo in ~3 s invece di ~3,7.
      */
@@ -150,7 +150,7 @@ public class OfflineBridge {
         this.soloTailnet = act.indirizzoScelto();
         this.urlPi = scelta.suRiserva ? urlRiserva : urlPrincipale;
         this.urlAltro = scelta.suRiserva ? urlPrincipale : urlRiserva;
-        // [24/12/2026] Arrivati da un cambio di host, lo stato si sa già: se è
+        // [24/12/2026 #qta7] Arrivati da un cambio di host, lo stato si sa già: se è
         // «su» vale subito la pazienza piena, se è «giù» la copia esce senza attese.
         if (scelta.statoIniziale != null) {
             this.piSu = scelta.statoIniziale ? giudice.segna(true) : giudice.giu();
@@ -187,7 +187,7 @@ public class OfflineBridge {
             cm.registerDefaultNetworkCallback(ascoltoRete);
         } catch (Exception ignored) {}
         ui.postDelayed(giro, OGNI_MS);
-        // [01/12/2026] La prima pagina la chiede Capacitor dentro
+        // [01/12/2026 #ta01] La prima pagina la chiede Capacitor dentro
         // super.onCreate (Bridge.loadWebView → loadUrl), col SUO client: misurato
         // sul tablet (Android 8, WebView 138), quella richiesta scappava quasi
         // sempre a ClientConCopia (8 avvii su 9: nessun shouldInterceptRequest
@@ -205,7 +205,7 @@ public class OfflineBridge {
     void onResume() { inPrimoPiano = true; ui.removeCallbacks(giro); ui.post(giro); sondaInSfondo(); }
     void onPause() { inPrimoPiano = false; ui.removeCallbacks(giro); }
 
-    /** L'Activity muore (a ogni cambio di host): l'ascolto della rete non resta indietro. */
+    /** L'Activity muore (#qta7: a ogni cambio di host): l'ascolto della rete non resta indietro. */
     void chiudi() {
         if (ascoltoRete == null) return;
         try {
@@ -218,7 +218,7 @@ public class OfflineBridge {
     // ─── La sonda ──────────────────────────────────────────────────────────
 
     /**
-     * Una sonda in volo. [01/12/2026] Prima ogni chiamata ne lanciava una
+     * Una sonda in volo. [01/12/2026 #ta01] Prima ogni chiamata ne lanciava una
      * nuova e, scaduto il tempo, f.cancel(true): che non ferma né il DNS appeso
      * né la connessione (HttpURLConnection prova un indirizzo dopo l'altro,
      * SONDA_MS ciascuno), quindi col PC irraggiungibile le sonde si
@@ -275,7 +275,7 @@ public class OfflineBridge {
         }
     }
 
-    // [24/12/2026] La sonda all'altro host: una per volta, solo con l'app
+    // [24/12/2026 #qta7] La sonda all'altro host: una per volta, solo con l'app
     // davanti; una ancora appesa (DNS) oltre il suo tempo vale mancata.
     private final AtomicBoolean altroInCorso = new AtomicBoolean(false);
     private volatile Volo voloAltro = null;
@@ -304,7 +304,7 @@ public class OfflineBridge {
     private static boolean chiedi(Volo v, String url, boolean soloTailnet) {
         HttpURLConnection c = null;
         try {
-            // [24/12/2026] Un nome scelto a mano può portare altrove su un'altra
+            // [24/12/2026 #mp7v] Un nome scelto a mano può portare altrove su un'altra
             // rete (il Wi-Fi di un bar che risponde lui a «my-pc»): allora vale
             // «giù» e la pagina esce dalla copia, mai da lì.
             if (soloTailnet && !IndirizzoScelto.tuttiTailnet(
@@ -356,7 +356,7 @@ public class OfflineBridge {
     private volatile long ultimaSondaChiesta = 0;
     /** Una sonda in sfondo, al massimo una al secondo (la rete cambia a raffica). */
     private void sondaInSfondo() {
-        // [2026-11-10 BATTERIA] Solo con l'app davanti. Prima i callback di
+        // [2026-11-10 BATTERIA #txf3] Solo con l'app davanti. Prima i callback di
         // rete (onAvailable, onLost, onCapabilitiesChanged a raffica col segnale)
         // e la riprova dopo una mancata sondavano anche con l'app in tasca: col
         // PC giù fino a una richiesta al secondo, tutto il giorno. Al ritorno
@@ -466,12 +466,12 @@ public class OfflineBridge {
         @JavascriptInterface
         public boolean paginaDalTelefono() { return paginaLocale; }
 
-        /** Su quale PC si è: «principale» o «riserva» . */
+        /** Su quale PC si è: «principale» o «riserva» (#qta7). */
         @JavascriptInterface
         public String host() { return scelta.suRiserva ? "riserva" : "principale"; }
 
         /**
-         * [24/12/2026] La pagina non ha avuto risposta (modalita.js). Con
+         * [24/12/2026 #qta7] La pagina non ha avuto risposta (modalita.js). Con
          * l'host «su» nessuno sonda: un PC che si spegne ad app aperta, senza che
          * la rete del telefono cambi, il giudice non lo saprebbe mai. Da qui
          * parte la sonda; se manca, le conferme e la pazienza sono le solite.
@@ -479,16 +479,16 @@ public class OfflineBridge {
         @JavascriptInterface
         public void senzaRisposta() { sondaInSfondo(); }
 
-        /** [24/12/2026] Il PC l'ha scelto chi usa l'app (indirizzo di fabbrica finto)? */
+        /** [24/12/2026 #mp7v] Il PC l'ha scelto chi usa l'app (indirizzo di fabbrica finto)? */
         @JavascriptInterface
         public boolean indirizzoScelto() { return soloTailnet; }
 
-        /** [24/12/2026] Riapre la schermata nativa dell'indirizzo; le regole stanno lì, non qui. */
+        /** [24/12/2026 #mp7v] Riapre la schermata nativa dell'indirizzo; le regole stanno lì, non qui. */
         @JavascriptInterface
         public void cambiaIndirizzo() { ui.post(act::cambiaIndirizzo); }
     }
 
-    /** Per AndroidUpdater (paletto 7 di /hack): l'APK si scarica solo dal Pi, mai dalla riserva . */
+    /** Per AndroidUpdater (paletto 7 di /hack): l'APK si scarica solo dal Pi, mai dalla riserva (#qta7). */
     boolean apkAmmesso(String url) {
         try {
             Uri u = Uri.parse(url);

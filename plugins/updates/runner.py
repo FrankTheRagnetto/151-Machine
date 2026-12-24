@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The 151 Machine — Updates runner.
+"""The 151 Machine — Updates runner (il proprietario, 16/10/2026: «clicco solo su update»).
 
 Lancia UN comando (quello che costruisce plugins/updates/server.js, mai testo
 del client) dentro un terminale finto, staccato dal server: un riavvio della

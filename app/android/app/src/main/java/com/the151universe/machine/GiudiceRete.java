@@ -1,7 +1,7 @@
 package com.the151universe.machine;
 
 /**
- * Il giudice della sonda.
+ * Il giudice della sonda (27/10/2026, il proprietario: «va in grigio e torna da solo»).
  *
  * Prima UNA sonda mancata (2,5 s, su un Wi-Fi che misurato dal PC perde il 3%
  * dei pacchetti e tocca 0,4–0,8 s) bastava a dire «PC giù» → tutto grigio,
@@ -12,13 +12,13 @@ package com.the151universe.machine;
  *     azzera il conto.
  *   · giu() = certezza (la pagina principale non è arrivata): giù subito.
  *
- * [07/11/2026] Il telefono passa da Starlink: la
+ * [07/11/2026, il proprietario: «make it more patient»] Il suo telefono passa da Starlink: la
  * strada verso il PC cambia ~1 volta al minuto (220 cambi in un giorno,
  * journalctl tailscaled) con buchi di pochi secondi, e due mancate di fila
  * (~5 s) bastavano al grigio. Adesso da «su» servono ANCHE PAZIENZA_MS di
  * silenzio contati dalla PRIMA mancata della fila (non dall'ultima buona:
  * al rientro dall'app ferma un'ora non sarebbe pazienza). PC spento davvero
- * = grigio dopo ~12 s invece di ~5 s: il prezzo scelto.
+ * = grigio dopo ~12 s invece di ~5 s: il prezzo scelto dal proprietario.
  *
  * Java puro, niente Android: la prova lo compila e lo fa girare sul PC
  * (tests/sonda-due-colpi.test.js).

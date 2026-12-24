@@ -47,7 +47,7 @@ const STORE = path.join(MEMORY_DIR, 'memory.json');
 // backup `memory.json.bak-pre-keyed-*`: non si sovrappongono.
 const STORE_BAK = STORE + '.bak';
 // Archivio delle voci uscite dalla memoria attiva (manutenzione automatica,
-// 12/10/2026 — «make it so I don't have to worry about stuff like that», the owner).
+// 12/10/2026 — «make it so I don't have to worry about stuff like that», il proprietario).
 // Append-only, una riga JSON per voce: {archived_at, reason, memory:{...}}.
 // Non si riscrive e non si accorcia mai (legge 1): è la memoria che non si perde.
 const ARCHIVE = path.join(MEMORY_DIR, 'memory-archive.jsonl');
@@ -125,7 +125,7 @@ function _migrateV1(arr) {
 // nome fisso `<target>.tmp` due scritture sovrapposte puntavano allo STESSO
 // temporaneo: la prima lo rinominava sul bersaglio, la seconda non trovava
 // piu' niente da rinominare e moriva con ENOENT — la scrittura era persa in
-// silenzio. E' esattamente il difetto misurato in session-manager.js:134-144
+// silenzio. E' esattamente il difetto misurato in session-manager-comune.js:124-138 (prima session-manager.js)
 // (114 scritture perse in 46 giorni). pid + contatore monotono + casuale
 // tolgono il nome condiviso; l'ultimo rename() vince, che e' l'intento.
 let _tmpSeq = 0;
@@ -152,7 +152,7 @@ function _load() {
     try { raw = JSON.parse(fs.readFileSync(STORE, 'utf-8')); }
     catch (mainErr) {
       // Lo store e' corrotto. NON si ritorna vuoto in silenzio: si prova la
-      // copia rotante, come fa session-manager.js:1480-1497.
+      // copia rotante, come fa session-manager-disco.js:160-176 (load, prima session-manager.js).
       console.error(`[MEMORY] !!! memory.json parse FAILED (${mainErr.message}) — attempting .bak recovery`);
       try {
         if (!fs.existsSync(STORE_BAK)) throw new Error('no .bak present');
@@ -181,7 +181,7 @@ function _saveAtomic(store) {
     _atomicWriteSync(STORE, data);
     _cache = store;
     // Scrittura principale riuscita: rispecchia sulla copia rotante (ultimo
-    // buono noto), stessa sequenza di session-manager.js:1466-1478.
+    // buono noto), stessa sequenza di session-manager-disco.js:128-158 (save/saveSync, prima session-manager.js).
     try { _atomicWriteSync(STORE_BAK, data); }
     catch (bErr) { console.error('[MEMORY] backup save failed:', bErr.message); }
   } catch (e) { console.error('[MEMORY] save failed:', e.message); }

@@ -40,9 +40,18 @@ const { EventEmitter } = require('events');
 const { Readable, Writable } = require('stream');
 const crypto = require('crypto');
 const childProcess = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const proprietario = require('./proprietario');
+const { chiede } = require('../public/js/chiede-all-utente.js'); // #wy13: un posto solo, anche per la lista
+const { chiudeConDelete } = require('./al-director'); // #lf13: un wrap non aspetta i comandi appesi
 
 const SDK_SESSION_IDLE_MS = parseInt(process.env.SDK_SESSION_IDLE_MS, 10) || 600000; // 10 min
 const SDK_MAX_WARM = parseInt(process.env.SDK_MAX_WARM, 10) || 8;
+// #ggs8: il CLI vive nel custode e sopravvive al web (server/sdk-custode.js). Spento, quel
+// modulo non è mai caricato e `_custodia` non esiste.
+const USE_CLI_CUSTODE = process.env.USE_CLI_CUSTODE === '1';
 
 // [2026-10-01] UN MESSAGIO SOLO PER «ASPETTO E TI DICO» (ordine del proprietario).
 // Il giro del 30/09 faceva nascere la risposta del lavoro in background come
@@ -56,7 +65,7 @@ const SDK_MAX_WARM = parseInt(process.env.SDK_MAX_WARM, 10) || 8;
 // come prima, e un eventuale seguito tardivo nasce come turno spontaneo.
 const BG_HOLD_AGENT_MS = parseInt(process.env.SDK_BG_HOLD_AGENT_MS, 10) || 60 * 60 * 1000; // agenti/workflow
 const BG_HOLD_OTHER_MS = parseInt(process.env.SDK_BG_HOLD_OTHER_MS, 10) || 15 * 60 * 1000; // bash e il resto
-// [17/10/2026] «Perché non chiudono i turni?». Un ciclo d'attesa con
+// [17/10/2026] «Perché non chiudono i turni?» (il proprietario). Un ciclo d'attesa con
 // `pgrep -f` trovava sé stesso e non finiva mai; il CLI dopo 10 minuti lo
 // spostava in sottofondo e da lì OGNI turno della sessione restava «in attesa»
 // fino al tetto. Da quel giorno il messaggio aspetta SOLO i lavori nati nel suo
@@ -71,13 +80,6 @@ const BG_GRACE_MS = parseInt(process.env.SDK_BG_GRACE_MS, 10) || 20000;
 // sparire). L'ordine fra elenco e notifica non è garantito dall'SDK: si aspetta.
 const BG_DEAD_MS = parseInt(process.env.SDK_BG_DEAD_MS, 10) || 5000;
 
-// [2026-09-10] Il cane da guardia dei congelamenti è stato tolto insieme a
-// server/classifier-fallback.js, che era il suo unico destinatario. Quel modulo
-// era spento a mano dal 2026-08-04 (ENABLED=false): reportFreeze() rientrava
-// subito senza fare niente, quindi il timer girava per parlare al vuoto.
-// FREEZE_WATCH_MS resta esportato: tests/sdk-engine-*.test.js lo legge.
-const FREEZE_WATCH_MS = parseInt(process.env.CLASSIFIER_FREEZE_MS, 10) || 45000;
-
 // The SDK is ESM-only — load via dynamic import() so server/ stays CJS. Cached.
 let _sdkModule = null;
 async function getSdk() {
@@ -85,7 +87,7 @@ async function getSdk() {
   return _sdkModule;
 }
 
-// [08/11/2026] — IL LAVORO DEGLI AGENTI NON AFFAMA LA VOCE DI il proprietario.
+// [08/11/2026] #w7tr — IL LAVORO DEGLI AGENTI NON AFFAMA LA VOCE DEL PROPRIETARIO.
 // whisper-stt gira solo su CPU. Alle 13:10 un OCR della sessione Manga (16
 // tesseract, load 66 su 16 core, tutti a nice 0 come whisper) ha portato un
 // vocale di 45 s da ~2 s a 390 s; quello delle 13:44 (6:56) non è arrivato.
@@ -104,6 +106,18 @@ function spawnAgente({ command, args, cwd, env, signal }, onStderr) {
   return child;
 }
 
+// [24/12/2026 #u6yb] Il testo aggiunto al prompt passa al CLI in un file, mai sulla riga
+// di comando. Dopo una ricarica contiene gli ultimi comandi della sessione: alle 13:10 un
+// aiutante ha chiuso le sue finestre con `ps | grep n8h6-… | kill`, ha trovato anche il CLI
+// della propria sessione e l'ha ucciso (exit 143, tre aiutanti persi con lui).
+// Stesso testo, stesso prompt al modello. Il file vive quanto la sessione calda.
+function promptInFile(testo) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), '151-prompt-')); // 0700
+  const file = path.join(dir, 'prompt.txt');
+  fs.writeFileSync(file, testo, { mode: 0o600 });
+  return file;
+}
+
 // registry: sessionId -> SdkSession (warm). The warm object lives ONLY here,
 // never on the serialised session — sessions.json stays clean.
 const registry = new Map();
@@ -112,8 +126,8 @@ const registry = new Map();
 // sessione), per sessione: sopravvive alla sessione calda, così la scheda li
 // mostra anche dopo un crash. Si azzera al prossimo messaggio del proprietario.
 const stoppedBySession = new Map(); // sessionId -> Map(taskId -> {id, description, type})
-// Chi aspetta che il modello smetta di parlare (session-manager: i messaggi di
-// il proprietario scritti mentre gli aiutanti lavorano).
+// Chi aspetta che il modello smetta di parlare (session-manager: i messaggi del
+// proprietario scritti mentre gli aiutanti lavorano).
 const _turnIdleListeners = [];
 function onTurnIdle(fn) { if (typeof fn === 'function') _turnIdleListeners.push(fn); }
 function emitTurnIdle(sessionId) {
@@ -130,6 +144,7 @@ function markStopped(s, task, why) {
   m.set(task.id, { id: task.id, description: task.description || '', type: task.type || '' });
   console.log('[SDK-ENGINE]', String(s.sessionId).slice(0, 8), 'lavoro in sottofondo FERMATO (' + why + '):', task.id, task.description ? '«' + task.description + '»' : '');
 }
+function fermatiDi(sessionId) { return stoppedBySession.get(sessionId) || null; }
 function stoppedCount(sessionId) {
   const m = stoppedBySession.get(sessionId);
   return m ? m.size : 0;
@@ -216,7 +231,7 @@ function notifyBg(s) {
   const turn = s.activeTurn;
   const waiting = !!(turn && typeof turn.isIdleHold === 'function' && turn.isIdleHold());
   const count = (s.bgTasks || []).length;
-  const sig = count + ':' + waiting + ':' + stoppedCount(s.sessionId);
+  const sig = count + ':' + waiting + ':' + stoppedCount(s.sessionId) + ':' + (s.domanda ? s.domanda.what : '');
   if (s._bgSig === sig) return;
   s._bgSig = sig;
   try { _backgroundHandler(s.sessionId, count); } catch (e) {
@@ -224,7 +239,35 @@ function notifyBg(s) {
   }
 }
 
-// [08/11/2026] — DI CHI È QUESTO `result`? (il proprietario: «dopo un !comando la
+// Un lavoro sparito dall'elenco: senza «completed» entro BG_DEAD_MS è fermato. #ggs8: `_spariti`
+// sta nella foto, così una ricarica in quei secondi non lo dimentica.
+function aspettaEsito(s, t) {
+  if (!s._spariti) s._spariti = new Map(); // id → lavoro
+  s._spariti.set(t.id, t);
+  const timer = setTimeout(() => {
+    s._spariti.delete(t.id);
+    if (s._completedIds && s._completedIds.has(t.id)) return;
+    markStopped(s, t, 'sparito senza «completed»');
+    notifyBg(s);
+  }, BG_DEAD_MS);
+  if (timer.unref) timer.unref();
+}
+
+// [13/12/2026 #wy13] La domanda al proprietario (s.domanda = {what, since}) resta
+// aperta mentre la sessione lavora ancora: l'aiutante torna, il modello
+// riparte, la card dice ancora «your yes». La chiude solo un messaggio del
+// proprietario (pushTurn, foldIn) o una risposta finale che non chiede più nulla
+// (_rispostaFinita). Il testo è dell'ultimo messaggio del modello PRINCIPALE
+// (mai di un aiutante: parent_tool_use_id). Video del proprietario 13/12 19:15.
+function segnaDomanda(s, what) {
+  if (!s) return;
+  const prima = s.domanda ? s.domanda.what : '';
+  if (prima === (what || '')) return;
+  s.domanda = what ? { what, since: Date.now() } : null;
+  notifyBg(s);
+}
+
+// [08/11/2026] #k4vq — DI CHI È QUESTO `result`? (il proprietario: «dopo un !comando la
 // chat si rompe»: bolla vuota, poi la risposta come turno a parte.) Il turno
 // si chiudeva sul PRIMO result, anche di un altro turno. Misurato con l'SDK
 // 0.3.283 (sonde dell'08/11, tests/sdk-risultato-altrui.test.js):
@@ -241,14 +284,54 @@ function echoIds(msg) {
   if (typeof msg.user_message_uuid === 'string' && msg.user_message_uuid) return [msg.user_message_uuid];
   return null;
 }
+// [20/12/2026 #lf13] Un'eco è di questo turno se porta il suo uuid O quello di
+// un messaggio del proprietario piegato dentro (foldIn): il CLI risponde al piegato con
+// un result che porta l'uuid del piegato. Prima era «di un altro turno» e il
+// turno restava aperto per sempre («Switch Emulator» d9d8a080 20/12 10:23:
+// wrap scritto dopo due pieghe, result ignorato, «Loading skill», niente wrap).
+function echoIsMine(turn, ids) {
+  if (!turn || !ids) return false;
+  if (ids.indexOf(turn._uuid) !== -1) return true;
+  const pieghe = turn._foldUuids;
+  return !!(pieghe && ids.some((id) => pieghe.has(id)));
+}
 function resultIsForeign(turn, msg) {
   if (!turn || !turn._uuid) return false; // turno spontaneo o vecchio: come prima
   const ids = echoIds(msg);
-  if (ids) return ids.indexOf(turn._uuid) === -1;
+  if (ids) return !echoIsMine(turn, ids);
   // Nessuna eco: è altrui solo il result vuoto arrivato prima di qualunque
   // cosa di questo turno (il lavoro morto alla ripresa). Errori e CLI senza
   // eco chiudono come sempre: un turno non deve mai restare appeso.
-  return !turn._bound && !turn._content && !msg.is_error && !String(msg.result || '').trim();
+  if (turn._bound || turn._content || String(msg.result || '').trim()) return false;
+  if (!msg.is_error) return true;
+  // [01/12/2026 #mw01] Il proprietario scrive mentre un turno SPONTANEO (riacceso da un
+  // lavoro in sottofondo, senza uuid) usa uno strumento: il server lo ferma e
+  // manda B. Il result interrotto di quel turno arriva SENZA eco e con
+  // is_error (error_during_execution, sonda /tmp/mw01-probe/probe2.mjs con
+  // l'SDK 0.3.283): chiudeva B vuoto («Decomp» 21:58, bolla vuota + «1 tool:
+  // unknown») e la risposta vera nasceva come turno spontaneo. È altrui solo
+  // subito dopo una fermata: gli altri errori senza eco chiudono come sempre.
+  return msg.subtype === 'error_during_execution' && appenaFermato(turn);
+}
+
+// Il turno è nato subito dopo che il server ne ha fermato un altro (kill).
+const FERMATA_RECENTE_MS = 30 * 1000;
+function appenaFermato(turn) {
+  const s = turn && turn.sdkSession;
+  return !!(s && s._fermatoAt && turn._natoAt && turn._natoAt - s._fermatoAt < FERMATA_RECENTE_MS
+    && turn._natoAt >= s._fermatoAt);
+}
+
+// [01/12/2026 #mw01] La coda del turno fermato (il tool_result «The user
+// doesn't want to proceed», «[Request interrupted…]») arriva quando B è già
+// aperto: non è di B. Passata al tubo, diventava uno strumento «unknown» nella
+// bolla di B. Si scarta finché B non ha né eco né contenuto.
+function codaDelFermato(turn, msg) {
+  if (!msg || msg.type !== 'user' || msg.parent_tool_use_id) return false;
+  if (!turn._uuid || turn._bound || turn._content || !appenaFermato(turn)) return false;
+  const ids = echoIds(msg);
+  if (ids && echoIsMine(turn, ids)) return false;
+  return true;
 }
 
 // --- SdkTurnProc: a ChildProcess-shaped handle for ONE turn -------------------
@@ -289,6 +372,7 @@ class SdkTurnProc extends EventEmitter {
     if (this._holding && sdkMsg && opensTurn(sdkMsg) && !this._resumed) {
       this._resumed = true; // il modello è ripartito: si aspetta il suo result
       this._clearHoldTimers();
+      this._segText = ''; // #cw7a: la risposta che aspetta il proprietario è quella dopo la ripresa
       notifyBg(s); // non più «in attesa»: il modello lavora di nuovo
     }
     // Il seguito si attacca allo stesso messaggio: un a-capo doppio fra la
@@ -301,32 +385,70 @@ class SdkTurnProc extends EventEmitter {
     }
     if (this._uuid && sdkMsg) {
       const ids = echoIds(sdkMsg);
-      if (ids && ids.indexOf(this._uuid) !== -1) this._bound = true;
+      if (ids && echoIsMine(this, ids)) this._bound = true;
       if (sdkMsg.type === 'assistant' || sdkMsg.type === 'stream_event') this._content = true;
     }
+    // [01/12/2026 #cw7a] Il testo di QUESTO tratto (dall'inizio o dall'ultima
+    // ripresa): in attesa degli aiutanti la card ne legge la coda per dire se
+    // la risposta aspetta il proprietario (una scelta, una domanda, un suo gesto).
+    if (sdkMsg && sdkMsg.type === 'stream_event' && sdkMsg.event
+        && sdkMsg.event.type === 'content_block_delta' && sdkMsg.event.delta
+        && sdkMsg.event.delta.type === 'text_delta' && typeof sdkMsg.event.delta.text === 'string') {
+      this._segText = (this._segText || '') + sdkMsg.event.delta.text;
+      if (this._segText.length > 8000) this._segText = this._segText.slice(-4000);
+    }
+    // [#wy13] L'ultimo testo del modello principale: chiede al proprietario? (forte:
+    // a metà turno un «?» è spesso racconto, non domanda.)
+    if (sdkMsg && sdkMsg.type === 'assistant' && !sdkMsg.parent_tool_use_id && sdkMsg.message
+        && Array.isArray(sdkMsg.message.content)) {
+      const t = sdkMsg.message.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
+      if (t.trim()) {
+        this._lastReply = t;
+        const what = chiede(t, { forte: true });
+        if (what) segnaDomanda(s, what);
+      }
+    }
+    if (codaDelFermato(this, sdkMsg)) {
+      console.log('[SDK-ENGINE]', s ? s.sessionId.slice(0, 8) : '?', 'coda del turno fermato scartata (non è del messaggio nuovo)');
+      return;
+    }
     if (sdkMsg && sdkMsg.type === 'result' && resultIsForeign(this, sdkMsg)) {
-      // [08/11/2026] : il result di un ALTRO turno (lavoro morto alla
+      // [08/11/2026] #k4vq: il result di un ALTRO turno (lavoro morto alla
       // ripresa, turno fermato prima di questo) non chiude questo turno.
       console.log('[SDK-ENGINE]', s ? s.sessionId.slice(0, 8) : '?', 'result di un altro turno ignorato',
         '(' + (sdkMsg.subtype || '?') + ', num_turns ' + sdkMsg.num_turns + ')');
       return;
     }
     if (sdkMsg && sdkMsg.type === 'result') {
-      if (!this._userKilled && waitedTasks(s, this).length) {
+      // [14/12/2026 #lf13] Il proprietario: «Wrap scritto = sessione chiusa… anche con un comando ancora appeso».
+      const wrapFinale = typeof this._lastReply === 'string' && chiudeConDelete(this._lastReply);
+      if (wrapFinale && !this._userKilled && waitedTasks(s, this).length) {
+        console.log('[SDK-ENGINE]', s ? s.sessionId.slice(0, 8) : '?', 'wrap con lavori in sottofondo: il turno si chiude, non aspetta');
+      }
+      if (!this._userKilled && !wrapFinale && waitedTasks(s, this).length) {
         // Turno «in attesa»: passa l'uso (freno dei token) ma non il testo
         // finale né la durata, che chiuderebbero il messaggio sul client.
         const held = Object.assign({}, sdkMsg);
         delete held.result;
         delete held.duration_ms;
         this._push(held);
+        this._rispostaFinita();
         this._hold();
         return;
       }
       this._push(sdkMsg);
+      this._rispostaFinita();
       this._finish(0); // result = turn end
       return;
     }
     this._push(sdkMsg);
+  }
+
+  // [#wy13] La risposta di questo tratto è finita (attesa o fine turno): lei
+  // decide se la domanda resta aperta. Senza testo nuovo vale l'ultimo.
+  _rispostaFinita() {
+    if (this._userKilled || typeof this._lastReply !== 'string') return;
+    segnaDomanda(this.sdkSession, chiede(this._lastReply));
   }
 
   _push(obj) {
@@ -336,25 +458,35 @@ class SdkTurnProc extends EventEmitter {
   _hold() {
     this._holding = true;
     this._resumed = false;
+    this._holdSince = Date.now(); // #cw7a: «letta dopo» si misura da qui (readAt)
     this._needSep = true;
     this._clearHoldTimers();
     const s = this.sdkSession;
     const waited = waitedTasks(s, this);
-    const long = waited.some((t) => /agent|workflow/.test(String(t.type || '')));
-    const cap = long ? BG_HOLD_AGENT_MS : BG_HOLD_OTHER_MS;
+    const cap = this._tettoAttesa(waited);
     const which = waited.map((t) => t.id + (t.description ? ' «' + t.description + '»' : '')).join(', ');
     console.log('[SDK-ENGINE]', s ? s.sessionId.slice(0, 8) : '?', 'turno in attesa del background (tetto', Math.round(cap / 60000), 'min):', which);
     notifyBg(s);
     // Il modello ha smesso di parlare: un messaggio del proprietario in attesa può partire.
     if (s) emitTurnIdle(s.sessionId);
+    this._armHoldCap(cap);
+    // Lavori già tutti finiti nel frattempo? Parte subito la grazia.
+    if (!waited.length) this._armGrace();
+  }
+
+  _tettoAttesa(waited) {
+    const long = waited.some((t) => /agent|workflow/.test(String(t.type || '')));
+    return long ? BG_HOLD_AGENT_MS : BG_HOLD_OTHER_MS;
+  }
+
+  _armHoldCap(ms) {
+    const s = this.sdkSession;
     this._holdCap = setTimeout(() => {
       if (this._closed || !this._holding || this._resumed) return;
       console.log('[SDK-ENGINE]', s ? s.sessionId.slice(0, 8) : '?', 'tetto dell\'attesa raggiunto: chiudo il messaggio');
       this._finish(0);
-    }, cap);
+    }, ms);
     if (this._holdCap.unref) this._holdCap.unref();
-    // Lavori già tutti finiti nel frattempo? Parte subito la grazia.
-    if (!waited.length) this._armGrace();
   }
 
   // I lavori sono finiti: se il modello non riparte entro la grazia, si chiude.
@@ -383,6 +515,7 @@ class SdkTurnProc extends EventEmitter {
     if (this.sdkSession && this.sdkSession.activeTurn === this) {
       this.sdkSession.activeTurn = null;
       this.sdkSession.onTurnEnd();
+      if (this.sdkSession._custodia) this.sdkSession._custodia.turnoFinito(this);
     }
     if (this._holding) notifyBg(this.sdkSession); // l'attesa è finita: la card lo sappia
     // Emit 'close' only after stdout drains — faithful to ChildProcess order, so
@@ -400,11 +533,13 @@ class SdkTurnProc extends EventEmitter {
     try { this.stderr.push(null); } catch {}
   }
 
-  // ChildProcess.kill — stopMessage / killAllProcesses. Interrupts the turn but
+  // ChildProcess.kill — stopMessage / killAllProcessesAsync. Interrupts the turn but
   // keeps the warm session alive for the next message.
   kill(/* signal */) {
     const idleHold = this.isIdleHold();
     this._userKilled = true;
+    this._chiusoARiposo = idleHold; // #f7sw: il registro dice cosa è stato chiuso davvero
+    if (this.sdkSession && !idleHold) this.sdkSession._fermatoAt = Date.now(); // #mw01
     // Turno in attesa col modello fermo: il CLI è a riposo, un interrupt non
     // ha niente da fermare — e i lavori in background devono continuare.
     if (this.sdkSession && !idleHold) this.sdkSession.interrupt();
@@ -415,7 +550,7 @@ class SdkTurnProc extends EventEmitter {
 
 // --- SdkSession: one warm, persistent streaming-input query -------------------
 class SdkSession {
-  constructor({ sessionId, cwd, model, resume, appendSystemPrompt }) {
+  constructor({ sessionId, cwd, model, resume, appendSystemPrompt, foto }) {
     this.sessionId = sessionId;
     this.cwd = cwd || process.cwd();
     this.model = model || null;
@@ -424,9 +559,7 @@ class SdkSession {
     this.activeTurn = null;
     this.lastActivity = Date.now();
     this._idleTimer = null;
-    this._freezeTimer = null;
     this._evicting = false;
-    this._respawnAfterTurn = false; // deferred mode-change respawn
     this._error = null;
     this._input = makeInputQueue();
     this._query = null;
@@ -434,8 +567,29 @@ class SdkSession {
     // Lavori in background ancora vivi (livello, non bordi: si sostituisce a ogni
     // background_tasks_changed). Esclusi gli `ambient`, che non sono attività.
     this.bgTasks = [];
+    if (USE_CLI_CUSTODE) {
+      const { acceso, Custodia } = require('./sdk-custode');
+      if (acceso()) this._custodia = new Custodia(this, foto);
+    }
+    if (foto) this._riprendi(foto);
     this._armIdleTimer();
     this._start(resume || null);
+  }
+
+  // #ggs8: lo stato lasciato dal web di prima (sdk-custode.js, CAMPI). Il CLI è lo stesso.
+  _riprendi(foto) {
+    Object.assign(this, foto.motore);
+    this._promptFile = foto.promptFile;
+    if (foto.fermati) stoppedBySession.set(this.sessionId, foto.fermati);
+    for (const t of [...(this._spariti || new Map()).values()]) aspettaEsito(this, t);
+    for (const msg of foto.posta) this._input.push(msg);
+    if (!foto.turno) return;
+    const turno = Object.assign(new SdkTurnProc(this), foto.turno);
+    this.activeTurn = turno;
+    if (!turno.isIdleHold()) return;
+    const waited = waitedTasks(this, turno);
+    turno._armHoldCap(Math.max(0, turno._holdSince + turno._tettoAttesa(waited) - Date.now()));
+    if (!waited.length) turno._armGrace();
   }
 
   async _start(resume) {
@@ -456,12 +610,19 @@ class SdkSession {
         settingSources: ['user', 'project', 'local'],
         abortController: this._aborter,
         stderr: (d) => console.error('[SDK-ENGINE]', this.sessionId.slice(0, 8), String(d).trim()),
-        // : il CLI e i suoi figli a nice +10 (spawnAgente).
+        // #w7tr: il CLI e i suoi figli a nice +10 (spawnAgente).
         spawnClaudeCodeProcess: (o) => spawnAgente(o, (d) => console.error('[SDK-ENGINE]', this.sessionId.slice(0, 8), String(d).trim())),
       };
+      if (this._custodia) {
+        options.spawnClaudeCodeProcess = ({ command, args, cwd, env }) => this._custodia.processo(
+          { command: 'nice', args: ['-n', String(AGENT_NICE), command, ...args], cwd, env }, options.stderr);
+      }
       if (this.model) options.model = this.model;
       if (resume) options.resume = resume;
-      if (this.appendSystemPrompt) options.extraArgs = { 'append-system-prompt': this.appendSystemPrompt };
+      if (this.appendSystemPrompt) {
+        this._promptFile = promptInFile(this.appendSystemPrompt);
+        options.extraArgs = { 'append-system-prompt-file': this._promptFile };
+      }
       this._query = query({ prompt: this._input.gen, options });
       this._consume();
     } catch (err) {
@@ -475,8 +636,11 @@ class SdkSession {
   async _consume() {
     try {
       for await (const msg of this._query) {
+        const c = this._custodia;
+        if (c && (c.chiusura || c.ferma)) await c.prima();
         if (this.dead) break;
         this._route(msg);
+        if (c) c.trattata(msg);
       }
     } catch (err) {
       if (!this._evicting) {
@@ -501,12 +665,7 @@ class SdkSession {
       const nowIds = new Set(this.bgTasks.map((t) => t.id));
       for (const t of before) {
         if (nowIds.has(t.id) || (this._completedIds && this._completedIds.has(t.id))) continue;
-        const timer = setTimeout(() => {
-          if (this._completedIds && this._completedIds.has(t.id)) return;
-          markStopped(this, t, 'sparito senza «completed»');
-          notifyBg(this);
-        }, BG_DEAD_MS);
-        if (timer.unref) timer.unref();
+        aspettaEsito(this, t);
       }
       // I lavori nuovi appartengono al turno aperto in questo momento (17/10).
       const turn = this.activeTurn && !this.activeTurn._closed ? this.activeTurn : null;
@@ -570,56 +729,50 @@ class SdkSession {
     this.activeTurn = turnProc;
     this.lastActivity = Date.now();
     this._armIdleTimer();
-    this._armFreezeWatch();
-    // [08/11/2026] : l'uuid lega il result a QUESTO turno (resultIsForeign).
+    // [08/11/2026] #k4vq: l'uuid lega il result a QUESTO turno (resultIsForeign).
     turnProc._uuid = crypto.randomUUID();
-    this._input.push({
+    turnProc._natoAt = Date.now(); // #mw01: appenaFermato
+    segnaDomanda(this, ''); // #wy13: il proprietario ha scritto, la domanda è chiusa
+    const msg = {
       type: 'user',
       message: { role: 'user', content: promptText },
       parent_tool_use_id: null,
       uuid: turnProc._uuid,
-    });
+    };
+    this._input.push(msg);
+    if (this._custodia) this._custodia.spedisci(msg, { subito: true });
   }
 
-  // [11/11/2026 ] Un messaggio del proprietario DENTRO il turno in corso: priority 'next' = il CLI lo piega
+  // [11/11/2026 #y7yy] Un messaggio del proprietario DENTRO il turno in corso: priority 'next' = il CLI lo piega
   // alla prossima pausa fra due strumenti, senza interrompere né aprire un turno (activeTurn resta quello).
   foldIn(promptText) {
     if (this.dead || !this.activeTurn || this.activeTurn._closed) return false;
     this.lastActivity = Date.now();
-    this._input.push({
+    segnaDomanda(this, ''); // #wy13: il proprietario ha scritto dentro il turno
+    const uuid = crypto.randomUUID();
+    // #lf13 20/12: il result del piegato è di QUESTO turno (echoIsMine)
+    if (!this.activeTurn._foldUuids) this.activeTurn._foldUuids = new Set();
+    this.activeTurn._foldUuids.add(uuid);
+    const msg = {
       type: 'user',
       message: { role: 'user', content: promptText },
       parent_tool_use_id: null,
-      uuid: crypto.randomUUID(),
+      uuid,
       priority: 'next',
-    });
+    };
+    this._input.push(msg);
+    if (this._custodia) this._custodia.spedisci(msg);
     return true;
   }
 
   onTurnEnd() {
     this.lastActivity = Date.now();
-    this._clearFreezeWatch(); // turn is over — nothing to watch for a hang
     this._armIdleTimer(); // restart the idle countdown now that we're between turns
-    if (this._respawnAfterTurn) {
-      this._respawnAfterTurn = false;
-      this.evict('mode-change-deferred'); // turn done → now safe to respawn
-    }
-  }
-
-  // [2026-09-10] Il cane da guardia non si arma più: il suo unico destinatario
-  // (classifier-fallback) è stato tolto. Il metodo resta come no-op perché è
-  // chiamato dal ciclo del turno in due punti; svuotarlo è meno invasivo che
-  // rincorrere i chiamanti, e _clearFreezeWatch resta corretto comunque.
-  _armFreezeWatch() {
-    this._clearFreezeWatch();
-  }
-
-  _clearFreezeWatch() {
-    if (this._freezeTimer) { clearInterval(this._freezeTimer); this._freezeTimer = null; }
   }
 
   // Interrupt the current turn WITHOUT killing the warm session.
   interrupt() {
+    if (this._custodia && this._custodia.ferma) return; // il web si spegne, il turno no
     if (this._query && typeof this._query.interrupt === 'function') {
       Promise.resolve(this._query.interrupt()).catch((e) =>
         console.error('[SDK-ENGINE]', this.sessionId.slice(0, 8), 'interrupt failed:', e && e.message));
@@ -639,45 +792,24 @@ class SdkSession {
   }
 
   // Tear the warm session down (idle, cap, explicit close, or shutdown).
+  // La SESSIONE finisce, e il suo CLI con lei. Il web che si spegne è ilWebSiSpegne().
   evict(reason) {
-    if (this.dead) return;
+    if (this.dead || (this._custodia && this._custodia.ferma)) return;
     console.log('[SDK-ENGINE]', this.sessionId.slice(0, 8), 'evict:', reason);
     this._evicting = true;
+    if (this._custodia) this._custodia.uccidi();
     try { this._input.end(); } catch {}
     try { this._aborter.abort(); } catch {}
     this._teardown();
-  }
-
-  // Classifier-fallback flip: must respawn to pick up the new permissionMode,
-  // but MUST NOT truncate a healthy in-flight turn. Idle OR frozen → evict now
-  // (frozen is stuck anyway, that's the whole point). Healthy streaming turn →
-  // flag to respawn at onTurnEnd so the answer + its <options> tail finish first.
-  evictForModeChange() {
-    if (this.dead) return;
-    const active = this.activeTurn && !this.activeTurn._closed;
-    const frozen = active && (Date.now() - this.lastActivity) >= FREEZE_WATCH_MS;
-    if (frozen) {
-      // The turn the owner is actually waiting on is genuinely stuck on the dead
-      // classifier's permission verdict. Just aborting it (what happened before)
-      // finalizes a TRUNCATED half-message and drops its <options>/UI-question
-      // tail — the owner then has to re-type. Tag it so stream-handler RE-RUNS the exact
-      // same turn in the now-bypass mode; it completes unblocked. 2c93cc3 only
-      // spared OTHER healthy sessions from the flip — the frozen trigger itself
-      // still truncated + silently lost its turn until this.
-      this.activeTurn._modeChangeRetry = true;
-      this.evict('mode-change');
-      return;
-    }
-    if (!active) { this.evict('mode-change'); return; }
-    this._respawnAfterTurn = true;
   }
 
   _teardown() {
     if (this.dead) return;
     this.dead = true;
     if (this._idleTimer) { clearTimeout(this._idleTimer); this._idleTimer = null; }
-    this._clearFreezeWatch();
+    if (this._custodia) this._custodia.caduta();
     if (registry.get(this.sessionId) === this) registry.delete(this.sessionId);
+    if (this._promptFile) { try { fs.rmSync(path.dirname(this._promptFile), { recursive: true, force: true }); } catch {} }
     if (this.bgTasks && this.bgTasks.length) {
       // La sessione muore coi suoi lavori: la card non deve restare «sta lavorando»,
       // e quei lavori sono morti con lei: la scheda li conta fermati (29/10).
@@ -699,19 +831,21 @@ class SdkSession {
 function enforceMaxWarm() {
   while (registry.size >= SDK_MAX_WARM) {
     // Prima scelta: chi non ha né un turno aperto né lavori in background vivi.
-    // Solo se TUTTE sono occupate si ripiega sul vecchio LRU puro (il tetto resta un tetto).
     const busy = (s) => !!(s.activeTurn || (s.bgTasks && s.bgTasks.length));
     let victim = null;
     for (const s of registry.values()) {
       if (busy(s)) continue;
       if (!victim || s.lastActivity < victim.lastActivity) victim = s;
     }
+    // [24/12/2026 #87pf] Tutte occupate: NESSUNA si chiude. Il vecchio ripiego (la più vecchia, anche
+    // a turno aperto) il 24/12 ha tagliato 15 sessioni al lavoro, coi loro aiutanti e comandi in
+    // sottofondo, e l'avviso di fine restava in coda senza nessuno da svegliare. Il tetto vale per
+    // chi riposa; la memoria la guarda earlyoom.
     if (!victim) {
-      for (const s of registry.values()) {
-        if (!victim || s.lastActivity < victim.lastActivity) victim = s;
-      }
+      if (!enforceMaxWarm._detto) { enforceMaxWarm._detto = true; console.log(`[SDK-ENGINE] ${registry.size} sessioni calde, tutte al lavoro: oltre il tetto di ${SDK_MAX_WARM}, nessuna chiusa`); }
+      break;
     }
-    if (!victim) break;
+    enforceMaxWarm._detto = false;
     victim.evict('max-warm-cap');
   }
 }
@@ -747,21 +881,33 @@ function evictWarmSession(sessionId) {
   if (s) s.evict('session-closed');
 }
 
+// #ggs8: una sessione calda ripresa dal web nuovo, col CLI che non si è mai fermato.
+function riaggancia({ sessionId, cwd, foto }) {
+  const s = new SdkSession({ sessionId, cwd, foto });
+  registry.set(sessionId, s);
+  return s.activeTurn;
+}
+
+// Prima di aprire la porta: il custode risponde, e l'SDK è già caricato (così uno stop
+// appena dopo il riaggancio trova la query() pronta).
+async function preparaCustode() {
+  await getSdk();
+  await require('./sdk-custode').prepara();
+}
+
+// IL SOLO PUNTO che distingue «il web si spegne» da «la sessione finisce» (evict): segnali,
+// uscita del processo, ricarica (deploy.js), killAllProcessesAsync passano tutti di qui.
+// Coi CLI custoditi nessuno muore; senza, muoiono col web come sempre.
+function ilWebSiSpegne(motivo) {
+  if (USE_CLI_CUSTODE) require('./sdk-custode').spegni();
+  for (const s of [...registry.values()]) { try { s.evict(motivo); } catch {} }
+}
+
 // Tear down every warm session — server shutdown / restart (no orphans).
 async function shutdownAllWarm() {
   const all = [...registry.values()];
-  for (const s of all) { try { s.evict('shutdown'); } catch {} }
+  ilWebSiSpegne('shutdown');
   if (all.length) await new Promise((r) => setTimeout(r, 200)); // let aborts land
-}
-
-// Re-apply a permission-mode change WITHOUT aborting healthy in-flight turns.
-// (shutdownAllWarm stays as-is for real shutdown/orphan-guard.)
-async function respawnForModeChange() {
-  for (const s of [...registry.values()]) { try { s.evictForModeChange(); } catch {} }
-}
-
-function warmCount() {
-  return registry.size;
 }
 
 // Il turno vivo di questa sessione è «in attesa» col modello fermo?
@@ -786,7 +932,13 @@ function backgroundInfo(sessionId) {
   const turn = s.activeTurn;
   const waiting = !!(turn && typeof turn.isIdleHold === 'function' && turn.isIdleHold());
   const tasks = (s.bgTasks || []).map((t) => ({ id: t.id, description: t.description || '', type: t.type || '' }));
-  return { count: tasks.length, waiting, tasks, stopped: stoppedTasks.length, stoppedTasks };
+  // [01/12/2026 #cw7a] In attesa col modello fermo: la coda della risposta e
+  // da quando, perché la card dica «your choice» invece di «working».
+  const holdReply = waiting ? String(turn._segText || '').slice(-2000) : '';
+  const holdSince = waiting ? (turn._holdSince || null) : null;
+  // [#wy13] La domanda aperta al proprietario, anche col modello che lavora.
+  const domanda = s.domanda || null;
+  return { count: tasks.length, waiting, tasks, stopped: stoppedTasks.length, stoppedTasks, holdReply, holdSince, domanda };
 }
 
 // [29/10/2026] Il prossimo messaggio del proprietario: il conto dei fermati riparte da zero.
@@ -798,7 +950,7 @@ function clearStopped(sessionId) {
   if (_backgroundHandler) { try { _backgroundHandler(sessionId, 0); } catch {} }
 }
 
-// [29/10/2026] il proprietario scrive mentre il modello PARLA e ci sono lavori in
+// [29/10/2026] Il proprietario scrive mentre il modello PARLA e ci sono lavori in
 // sottofondo vivi: interrompere il turno (interrupt del CLI) li uccide tutti —
 // misurato il 28/10, 6 aiutanti «interrupted» nello stesso millisecondo del
 // turno. Allora il messaggio aspetta che il modello smetta di parlare.
@@ -826,7 +978,7 @@ function stopBackgroundTasks(sessionId) {
   const ids = (s.bgTasks || []).map((t) => t.id);
   if (ids.length) s._stopRequested = true;
   for (const id of ids) {
-    console.log('[SDK-ENGINE]', s.sessionId.slice(0, 8), 'fermo il lavoro in sottofondo', id, '(tasto dell\'utente)');
+    console.log('[SDK-ENGINE]', s.sessionId.slice(0, 8), 'fermo il lavoro in sottofondo', id, '(tasto ' + proprietario.di + ')');
     const fail = (e) => console.error('[SDK-ENGINE]', s.sessionId.slice(0, 8), 'stop del lavoro', id, 'fallito:', e && e.message);
     try { Promise.resolve(s._query.stopTask(id)).catch(fail); } catch (e) { fail(e); }
   }
@@ -839,9 +991,7 @@ let _guardsInstalled = false;
 function installShutdownGuards() {
   if (_guardsInstalled) return;
   _guardsInstalled = true;
-  const handler = () => {
-    for (const s of [...registry.values()]) { try { s.evict('process-signal'); } catch {} }
-  };
+  const handler = () => ilWebSiSpegne('process-signal');
   process.once('SIGTERM', handler);
   process.once('SIGINT', handler);
   process.once('exit', handler);
@@ -849,10 +999,12 @@ function installShutdownGuards() {
 installShutdownGuards();
 
 module.exports = {
-  startTurn, evictWarmSession, shutdownAllWarm, respawnForModeChange, warmCount,
+  startTurn, evictWarmSession, shutdownAllWarm,
   backgroundTaskCount, isIdleHold, setUnsolicitedTurnHandler, setBackgroundTasksHandler, opensTurn,
   backgroundInfo, stopBackgroundTasks, clearStopped, interjectionMustWait, foldIntoTurn, onTurnIdle,
-  SdkSession, SdkTurnProc, FREEZE_WATCH_MS, spawnAgente, AGENT_NICE,
+  SdkSession, SdkTurnProc, spawnAgente, AGENT_NICE,
+  riaggancia, preparaCustode, ilWebSiSpegne, fermatiDi, // #ggs8
   _setSdkPerProva: (m) => { _sdkModule = m; }, // solo per tests/agenti-non-affamano-whisper.test.js
   _registry: registry, // solo per le prove pure (tests/sdk-attesa-solo-del-turno.test.js)
+  _enforceMaxWarm: enforceMaxWarm, // solo per tests/tetto-non-taglia.test.js
 };

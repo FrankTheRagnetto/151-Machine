@@ -100,7 +100,7 @@ async function main() {
   }
 
   // (1) voce nuova a memoria piena: entra, la più vecchia va nell'archivio intatta
-  const NEW_VALUE = 'Anna plays bass guitar every Sunday evening with old friends.';
+  const NEW_VALUE = 'Adam plays bass guitar every Sunday evening with old friends.';
   setOps({ set: [{ key: 'hobby_bass_guitar', value: NEW_VALUE, category: 'preference' }], delete: [] });
   await eng.maybeExtract('sessione-uno', HISTORY);
   let st = readStore();
@@ -127,7 +127,7 @@ async function main() {
   // (3) aggiornare una chiave esistente non archivia niente
   const prima = arc.length;
   const target = st.memories.find(m => m.key === 'filler_40');
-  const UPD = 'Updated record forty: Anna now prefers short updates, plain words, no jargon at all.'; // < 100 car.
+  const UPD = 'Updated record forty: Adam now prefers short updates, plain words, no jargon at all.'; // < 100 car.
   setOps({ set: [{ key: 'filler_40', value: UPD, category: 'preference' }], delete: [] });
   await eng.maybeExtract('sessione-due', HISTORY);
   st = readStore(); arc = readArchive();
@@ -141,7 +141,7 @@ async function main() {
   if (fs.existsSync(ARCHIVE)) fs.renameSync(ARCHIVE, archivioSalvato);
   fs.mkdirSync(ARCHIVE); // una cartella al posto del file: l'append fallisce
   const bytesPrima = fs.readFileSync(STORE, 'utf-8');
-  setOps({ set: [{ key: 'pet_cat_named_miso', value: 'Anna has a grey cat called Miso who sleeps on the warm keyboard every single afternoon while he works.', category: 'fact' }], delete: [] });
+  setOps({ set: [{ key: 'pet_cat_named_miso', value: 'Adam has a grey cat called Miso who sleeps on the warm keyboard every single afternoon while he works.', category: 'fact' }], delete: [] });
   const errori = [];
   const origErr = console.error;
   console.error = (...a) => { errori.push(a.join(' ')); };

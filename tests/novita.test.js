@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// La finestra delle novità dopo una consegna («un muro di
+// La finestra delle novità dopo una consegna (il proprietario 14/10/2026: «un muro di
 // testo tecnico», ha dovuto chiudere e riaprire l'app).
 // Prova, su un repo git finto in /tmp (nessun dato del proprietario):
 //  A. solo le righe «Novità: …» arrivano; i titoli dei commit no;
@@ -14,6 +14,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { cssPagina } = require('./fixtures/sorgenti');
 const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -52,7 +53,7 @@ function chiama(handler, since) {
 
     const rotta = novita.creaRotta(dir, servito);
 
-    console.log('A. solo le righe per l\'utente');
+    console.log('A. solo le righe per il proprietario');
     const r = await chiama(rotta, base.slice(0, 7));
     ok(r.head === servito, 'head = commit servito');
     ok(JSON.stringify(r.changes) === JSON.stringify(['Bigger buttons in the chat.', 'The keyboard no longer hides the text.', 'Messages load faster.']),
@@ -75,12 +76,12 @@ function chiama(handler, since) {
     ok(novita.estraiNovita('Novità: ' + 'a'.repeat(300))[0].length <= 100, 'riga lunga tagliata');
 
     console.log('E. il client');
-    const ws = fs.readFileSync(path.join(ROOT, 'public/js/ws.js'), 'utf-8');
-    const init = fs.readFileSync(path.join(ROOT, 'public/js/init.js'), 'utf-8');
-    const fetches = (ws + init).match(/\/api\/changelog/g) || [];
+    // #98fa: showWhatsNew vive in riavvio.js (ex ws.js); «un solo punto» si conta su tutta la pagina.
+    const riavvio = fs.readFileSync(path.join(ROOT, 'public/js/riavvio.js'), 'utf-8');
+    const fetches = require('./fixtures/sorgenti').jsPagina().match(/\/api\/changelog/g) || [];
     ok(fetches.length === 1, 'un solo punto chiede le novità (' + fetches.length + ')');
-    ok(/popup\.onclick\s*=\s*chiudi/.test(ws), 'ogni tocco sulla finestra la chiude');
-    const css = fs.readFileSync(path.join(ROOT, 'public/css/main.css'), 'utf-8');
+    ok(/popup\.onclick\s*=\s*chiudi/.test(riavvio), 'ogni tocco sulla finestra la chiude');
+    const css = cssPagina();
     const card = /\.changelog-card\s*\{[^}]*\}/.exec(css);
     ok(card && /max-height/.test(card[0]) && /overflow-y:\s*auto/.test(card[0]), 'la scheda non esce dallo schermo');
   } catch (e) {

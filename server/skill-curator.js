@@ -317,10 +317,8 @@ function startCuratorScheduler() {
   } catch (e) { console.error('[CURATOR] scheduler start failed:', e.message); return false; }
 }
 
-function stopCuratorScheduler() { if (_timer) { clearInterval(_timer); _timer = null; } }
-
 module.exports = {
-  startCuratorScheduler, stopCuratorScheduler, runCurator, shouldRunNow,
+  startCuratorScheduler, runCurator, shouldRunNow,
   applyAgingTransitions,
   // exposed for tests:
   _parseReview, _reconcile, _activeSkillList, _reviewPrompt,

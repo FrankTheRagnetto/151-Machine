@@ -1,7 +1,7 @@
 'use strict';
 // [07/11/2026] Le prove del Terminal sono uscite col plugin (ora «!» in chat,
 // tests/comando-chat.test.js).
-// Il pannello App resta largo 320px: sono i plugin a starci
+// Il pannello App resta largo 320px (il proprietario 15/10/2026): sono i plugin a starci
 // dentro, senza testo tagliato e senza scorrimento di lato. Prima il Terminal
 // teneva le colonne (white-space:pre) e scorreva di lato, la cronologia finiva
 // in «…», e in Updates le versioni lunghe uscivano dal pannello. Puro: niente

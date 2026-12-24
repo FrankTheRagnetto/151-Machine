@@ -94,6 +94,9 @@ function createDeployHandler({ manager, wss, restartIntent, closeServersAndExit,
 
     const useSessionHost = process.env.USE_SESSION_HOST === '1';
     const useSdk = process.env.USE_SDK_ENGINE === '1';
+    // #ggs8: prima di toccare le sessioni. Da qui il web non tratta più niente e i CLI
+    // continuano nel custode; ciò che segue serve solo se al ritorno non ci fossero.
+    if (useSdk && process.env.USE_CLI_CUSTODE === '1') require('./sdk-engine').ilWebSiSpegne('ricarica');
 
     for (const [id, session] of manager.sessions) {
       const buf = manager.getStreamState(id);
@@ -102,6 +105,7 @@ function createDeployHandler({ manager, wss, restartIntent, closeServersAndExit,
           role: 'assistant',
           content: buf.text,
           tools: buf.tools || [],
+          toolsTutti: true,
           partial: true,
         });
         session.lastMessage = buf.text.slice(0, 100);

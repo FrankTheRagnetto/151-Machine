@@ -1,4 +1,4 @@
-// L'impronta della Machine sparisce «once and for all».
+// L'impronta della Machine sparisce «once and for all» (il proprietario, 12/11/2026).
 //
 // Prima: nell'app Android (Capacitor) biometric.js nascondeva #app appena
 // caricato e lo teneva dietro uno schermo «Authentication required» finché
@@ -7,7 +7,7 @@
 // offriva «Set Up Fingerprint», salvava la parola nel Keystore e mostrava il
 // tasto dell'impronta sulla pagina d'accesso.
 //
-// Adesso: si entra senza impronta (e dal 12/11 anche senza parola),
+// Adesso: si entra senza impronta (e dal 12/11 anche senza parola, #56p7),
 // poi l'app resta aperta come nel browser del PC.
 //
 // La prova gira TUTTI gli script locali che public/index.html carica, nel loro
@@ -16,7 +16,7 @@
 //   A. con un gettone valido l'app si mostra diretta: niente schermo di blocco,
 //      #app mai nascosto, pagina d'accesso nascosta, NativeBiometric mai chiesto;
 //   B. pausa → ripresa (pause/resume e appStateChange): ancora nessun blocco;
-//   C. senza gettone, il gettone arriva DA SOLO (dal 12/11/2026: niente
+//   C. senza gettone, il gettone arriva DA SOLO (dal 12/11/2026, #56p7: niente
 //      più parola, il muro server/solo-tailnet.js decide chi entra): gettone
 //      nuovo salvato, pagina d'accesso via, nessuna offerta d'impronta,
 //      NativeBiometric mai chiesto; con un 403 la pagina dice «Not on your
@@ -152,6 +152,10 @@ function telefono({ gettone, loginStatus = 200 }) {
     if (/\/api\/health/.test(u)) return Promise.resolve(risposta(200, { ok: true, configured: true }));
     if (/\/api\/login/.test(u)) return Promise.resolve(loginStatus === 200 ? risposta(200, { token: 'gettone-nuovo' }) : risposta(loginStatus, { error: 'Not on your Tailscale' }));
     if (/\/api\/sessions/.test(u)) return Promise.resolve(risposta(200, []));
+    // #98fa: la lista dei plugin è un elenco, come la manda il server (plugin-loader.js). Prima
+    // init.js non arrivava a chiederla: sessions.js inciampava su HTMLTextAreaElement e TEAMS restava
+    // non nato; ora la sezione è in quattro file e il resto della pagina carica lo stesso.
+    if (/\/api\/plugins(\?|$)/.test(u)) return Promise.resolve(risposta(200, []));
     return Promise.resolve(risposta(200, {}));
   };
 
@@ -174,7 +178,6 @@ function telefono({ gettone, loginStatus = 200 }) {
     WebSocket: function () { return { send() {}, close() {}, readyState: 0, addEventListener() {} }; },
     Notification: undefined, indexedDB: undefined,
     marked: { parse: (s) => s, setOptions() {}, use() {} }, DOMPurify: { sanitize: (s) => s, addHook() {} },
-    hljs: { highlightElement() {}, highlight: () => ({ value: '' }) },
     MutationObserver: function () { return { observe() {}, disconnect() {} }; },
     ResizeObserver: function () { return { observe() {}, disconnect() {}, unobserve() {} }; },
     IntersectionObserver: function () { return { observe() {}, disconnect() {}, unobserve() {} }; },
@@ -254,7 +257,7 @@ function telefono({ gettone, loginStatus = 200 }) {
   });
 
   // C: senza gettone nessuno scrive niente: il gettone lo chiede l'avvio
-  // (dal 12/11/2026: niente più parola, decide il muro del server).
+  // (dal 12/11/2026, #56p7: niente più parola, decide il muro del server).
   const C = telefono({ gettone: null });
   await C.avanza(20000);
   await t('C1 senza gettone: il gettone arriva da solo (POST /api/login senza password, niente /api/setup)', () => {

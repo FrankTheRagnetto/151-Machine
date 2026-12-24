@@ -1,0 +1,861 @@
+    /* --- Sidebar --- */
+    #sidebar {
+      position: fixed;
+      top: 0; left: 0; bottom: 0;
+      width: 280px;
+      background: rgba(8, 6, 22, 0.85);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-right: 1px solid rgba(var(--border-rgb), 0.1);
+      transform: translateX(-100%);
+      transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+      z-index: 851;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #sidebar.open { transform: translateX(0); }
+
+    /* Round 3 (2026-08-16): when the on-screen keyboard is up (visualViewport /
+       Capacitor tracked by input.js → --keyboard-height + body.keyboard-open),
+       lift the fixed sidebar's bottom above it. The session list then scrolls
+       within the visible strip, so a Super-Agent compose box (textarea + Send)
+       stays anchored and reachable instead of the whole screen being shoved up.
+       Desktop ≥1024px: #sidebar is position:relative — bottom has no effect. */
+    body.keyboard-open #sidebar { bottom: var(--keyboard-height, 0px); }
+
+    /* [22/12/2026 #k44g] Sul telefono largo quanto su quello stretto (≤380 px, barra-alta-telefono.css):
+       a 280 fissi un 412 px mostrava meno nome di un 360 e tagliava «waiting for you». */
+    @media (min-width: 381px) and (max-width: 600px) {
+      #sidebar { width: 88vw; max-width: 320px; }
+    }
+
+    /* Desktop: persistent sidebar, no overlay needed */
+    @media (min-width: 1024px) {
+      #sidebar {
+        position: relative;
+        transform: none;
+        flex-shrink: 0;
+        z-index: auto;
+      }
+      #sidebar-overlay {
+        display: none !important;
+      }
+      #app {
+        flex-direction: row;
+      }
+      #header #menu-btn {
+        display: none;
+      }
+    }
+
+    #sidebar-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 2, 12, 0.45);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      z-index: 850;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    #sidebar-overlay.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Sidebar search removed 2026-06-28 — useless for the session list. */
+
+    /* #sidebar-header and #new-session-btn removed 2026-04-14. #sidebar-header
+       came back 2026-10-16 as the SESSIONS heading (.panel-header, Slot
+       System section): it pads the safe-area inset now, not #session-list. */
+
+    #sidebar-footer {
+      padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 14px);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Inner groups — only one is visible at a time (driven by body class) */
+    #sidebar-footer .footer-sessions {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    /* Scoped to .footer-sessions ON PURPOSE (2026-08-19): the New Session
+       compose panel is inserted as the FIRST CHILD of #sidebar-footer, so a
+       generic "#sidebar-footer button" (specificity 1,0,1) was beating
+       .agent-compose-send / .agent-compose-model-btn (0,1,0) and repainting
+       them at 16px/10px with the footer's border and colour — which is why the
+       panel looked different from the identical one on the Super-Agent cards.
+       Keep these two rules bound to the real footer row and nothing else. */
+    #sidebar-footer .footer-sessions button {
+      background: rgba(var(--accent-bright-rgb), 0.08);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: 16px;
+      padding: 10px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+      position: relative;
+    }
+
+    #sidebar-footer .footer-sessions button:active {
+      background: rgba(var(--accent-bright-rgb), 0.18);
+      transform: scale(0.96);
+    }
+
+    /* New Session button — prominent primary action.
+       SPECIFICITY FIX (2026-08-20 round 2, punto 7). Commit 8898048 added
+       `#sidebar-footer .footer-sessions button` above to stop a generic footer
+       rule repainting the compose panel. That selector is (1,1,1); this one was
+       (1,1,0), so the new rule silently WON on background, border, colour,
+       font-size, padding and border-radius — which is exactly how New Session
+       lost its gradient and turned into a small grey 16px/10px box like its
+       neighbours. Qualifying with .footer-sessions brings this to (1,2,1) so the
+       primary action outranks the row default again, as it always should have.
+       The owner also asked for it BIGGER and in the model-pill colour, so the accent
+       is now --accent-rgb (the token #header-model-chip uses) instead of
+       --accent-bright-rgb, at 17px / 13px 16px.
+       HEIGHT TRIM (2026-08-20 round 3, punto 4): 17px of vertical padding made
+       it 60px tall, which the owner read as "un filo troppo alto". 13px brings the
+       row to 52px (13 + 24 glyph line + 13 + 2 border) — still clearly the
+       primary action, and a round number the square trash button can match. */
+    /* [2026-09-10] Lo stesso bottone vive in DUE posti: il piede della barra
+       laterale e la schermata «Nessuna sessione attiva». Una sola regola con due
+       selettori, non una copia — così restano identici per costruzione e non
+       divergono al primo ritocco. Le sole differenze di scatola (il piede lo
+       allarga, il vuoto lo tiene stretto e centrato) stanno nel blocco dedicato
+       subito sotto. */
+    #sidebar-footer .footer-sessions button.new-session-btn,
+    #empty-state button.new-session-btn {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 13px 16px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.32), rgba(var(--accent-rgb), 0.14));
+      border: 1px solid rgba(var(--accent-rgb), 0.55);
+      color: var(--accent-bright, var(--accent));
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: 0.3px;
+      box-shadow: 0 2px 10px rgba(var(--accent-rgb), 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    /* #empty-state è un flex a COLONNA: `flex: 1 1 auto` ereditato dalla regola
+       condivisa qui sopra allungherebbe il bottone per tutta l'altezza libera.
+       Lo si rimette a scatola propria — nessun colore, nessun bordo, nessuna
+       animazione toccati: solo la geometria del contenitore diverso. */
+    #empty-state button.new-session-btn {
+      flex: 0 0 auto;
+      width: auto;
+      min-width: 200px;
+      max-width: 280px;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+    #sidebar-footer .footer-sessions button.new-session-btn:hover,
+    #empty-state button.new-session-btn:hover {
+      background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.42), rgba(var(--accent-rgb), 0.22));
+      border-color: rgba(var(--accent-rgb), 0.7);
+      box-shadow: 0 4px 16px rgba(var(--accent-rgb), 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+    #sidebar-footer .footer-sessions button.new-session-btn .ns-plus,
+    #empty-state button.new-session-btn .ns-plus {
+      font-size: 24px;
+      font-weight: 400;
+      line-height: 1;
+      opacity: 0.95;
+    }
+    #sidebar-footer .footer-sessions button.new-session-btn .ns-label,
+    #empty-state button.new-session-btn .ns-label {
+      font-size: 17px;
+    }
+
+    /* Trash button — SQUARE (2026-08-20 round 3, punto 4).
+       Root cause of "too tall": .footer-sessions is `align-items: stretch`, so
+       the trash button inherited the FULL height of its taller New Session
+       neighbour while keeping only its own icon width — a 40×60 slab. Pinning
+       an explicit 52×52 box (the new row height) plus `align-self: center`
+       opts it out of the stretch, so it is square by construction and stays
+       square whatever the neighbour's padding becomes. */
+    #sidebar-footer .footer-sessions button.trash-btn {
+      flex: 0 0 auto;
+      align-self: center;
+      width: 52px;
+      height: 52px;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+    }
+
+
+    /* update-btn removed — merged into #sync-btn in header */
+
+    /* The safe-area inset is padded by #sidebar-header above it (2026-10-16). */
+    #session-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: var(--space-2);
+    }
+
+    .session-group {
+      margin-bottom: 12px;
+    }
+    .session-group + .session-group {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(var(--border-rgb), 0.12);
+    }
+    .session-group-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-dim);
+      padding: 4px 12px 8px;
+      opacity: 0.8;          /* 12/10: 0.7 dava 4,3:1 — sotto 4,5 */
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .session-group-label .sg-count {
+      margin-left: auto;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-dim);
+      /* 12/10: niente opacità sua — sommata a quella dell'etichetta faceva 2,3:1 */
+      letter-spacing: 0.5px;
+    }
+    /* Super-Agents mini status icons (2026-08-16, replaces the sg-count number
+       in the fleet label): sun/scale/brain. Light grey when idle — visible but
+       nowhere near white — lit with the agent's own color when its session is
+       LIVE (.lit set by renderSessionList). */
+    .session-group-label .sg-icons {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      /* The label sets letter-spacing:0.8px for its uppercase text. That spacing
+         is also applied AFTER each inline-level child here, so the three icons
+         were pushed apart by 7.8px instead of 7px and the whole cluster drifted
+         left of its margin. Reset it — these are glyphs, not letters.
+         line-height:1 kills the same class of half-pixel baseline drift. */
+      letter-spacing: 0;
+      line-height: 1;
+    }
+    /* ONE source of truth for the mini-icon size (2026-08-20 round 2, punto 2):
+       the box and the svg inside it must never be set to two different numbers,
+       which is how they drift apart. */
+    .sg-icons { --sg-size: 13px; }
+    .sg-icons .sg-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: var(--sg-size);
+      height: var(--sg-size);
+      flex: 0 0 auto;
+      color: rgba(148, 163, 184, 0.55);
+      transition: color 0.2s;
+    }
+    .sg-icons .sg-icon svg {
+      width: var(--sg-size);
+      height: var(--sg-size);
+      display: block;
+    }
+    .sg-icons .sg-icon.lit.sg-director { color: var(--agent-director); }
+    .sg-icons .sg-icon.lit.sg-council  { color: var(--agent-council); }
+    .session-group-empty {
+      padding: 6px 14px 10px;
+      font-size: 11px;
+      color: var(--text-dim);
+      opacity: 0.35;
+      font-style: italic;
+      letter-spacing: 0.3px;
+    }
+
+    .session-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1), background 0.15s, border-color 0.15s, box-shadow 0.15s;
+      margin-bottom: 6px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-left: 3px solid transparent;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+      z-index: 1;
+    }
+
+    .session-item:active { transform: scale(0.97); }
+    .session-item:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.1);
+    }
+
+    /* Status left border colors */
+    .session-item.idle-session { border-left-color: var(--accent); }
+    .session-item.busy-session { border-left-color: var(--cyan); }
+
+    /* Fleet agent colors */
+    .session-item.team-council {
+      border-left-color: var(--agent-council);
+      /* Live agent glow — mirrors the council placeholder aura (main.css:584) */
+      box-shadow: inset 0 0 0 1px rgba(var(--agent-council-rgb), 0.30), 0 0 12px rgba(var(--agent-council-rgb), 0.15);
+    }
+
+    /* ACTIVE (current) session — full-bleed surround edge-to-edge.
+       Default accent is purple; the Director override below makes it gold.
+       The squared, panel-wide shape is what distinguishes it from a normal
+       (inset, rounded) Waiting card that also uses the purple glow. */
+    .session-item.active {
+      --bleed-rgb: var(--accent-bright-rgb);
+      /* Card round 1 (2026-08-16): the side stripes were nominally 4px+4px but
+         the LEFT one sat flush at x=0 — the physical (curved) screen edge ate
+         it, so left read thinner than right. Inset the bleed 2px per side and
+         thicken both stripes to 5px: equal, fully visible. Content x offset
+         stays ~26px like a normal card (2+5+19). */
+      margin-left: calc(-1 * var(--space-2) + 2px);
+      margin-right: calc(-1 * var(--space-2) + 2px);
+      padding-left: calc(11px + var(--space-2));
+      padding-right: calc(11px + var(--space-2));
+      border-radius: 0;
+      border-top: 1px solid rgba(var(--bleed-rgb), 0.4);
+      border-bottom: 1px solid rgba(var(--bleed-rgb), 0.4);
+      border-left: 5px solid rgb(var(--bleed-rgb));
+      border-right: 5px solid rgb(var(--bleed-rgb));
+      background: linear-gradient(90deg, rgba(var(--bleed-rgb), 0.32) 0%, rgba(var(--bleed-rgb), 0.14) 50%, rgba(var(--bleed-rgb), 0.32) 100%);
+      box-shadow: inset 0 0 0 1px rgba(var(--bleed-rgb), 0.45), 0 0 20px rgba(var(--bleed-rgb), 0.24);
+    }
+    /* Director, when current → gold full-bleed instead of purple. Border
+       widths restated here because the later .session-item.director rule
+       (4px live-card stripes) would otherwise win over .active's 5px. */
+    .session-item.director.active {
+      --bleed-rgb: var(--agent-director-rgb);
+      border-left: 5px solid rgb(var(--bleed-rgb));
+      border-right: 5px solid rgb(var(--bleed-rgb));
+    }
+    /* Fleet agents, when current → their own aura instead of the generic purple
+       (Fix 4): Father red, Council purple, Raccoon green. The live Fleet card
+       carries team-<color>; overriding --bleed-rgb recolors the full-bleed
+       active treatment defined above. */
+    .session-item.team-council.active { --bleed-rgb: var(--agent-council-rgb); }
+    .session-item.active .session-title {
+      color: #ffffff;
+      font-weight: 700;
+    }
+    .session-item.director.active .session-title { color: #fff7d6; }
+    .session-item.active .session-preview {
+      color: var(--text);
+      opacity: 0.75;
+    }
+    .session-item.active .session-time {
+      color: var(--accent-bright);
+      opacity: 0.9;
+    }
+
+    /* [29/10/2026 BATTERIA, il proprietario: «colore fisso, se fatto bene gasa uguale»]
+       Niente animazioni infinite per dire «sta lavorando»: una sola tiene la
+       WebView a 120 fotogrammi/s anche a schermo fermo (misurato sul S24:
+       ~147% di un core contro ~12%). Lo stato «vivo» è acceso FISSO, con un
+       alone. Prova: tests/animazioni-ferme.test.js. */
+
+    .session-info { flex: 1; min-width: 0; }
+    .session-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+    .session-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+    .session-time { font-size: 10px; color: var(--text-dim); opacity: 0.7; flex-shrink: 0; }
+    /* Model as a PILL on the session card (2026-08-20). Kept as an add-on class
+       so every team/status colour rule already written for .session-time still
+       wins on the text colour — only the container gets the pill treatment.
+       currentColor on the background keeps the pill tinted per team for free. */
+    .session-model-pill {
+      padding: 1px 6px;
+      border-radius: 999px;
+      line-height: 1.5;
+      max-width: 44%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      background: color-mix(in srgb, currentColor 12%, transparent);
+      border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+      opacity: 0.85;
+    }
+    .session-preview { font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; opacity: 0.5; }
+    /* [17/10/2026, il proprietario] Riga 2 della card: a sinistra lo stato (dal 01/12:
+       DONE, WORKING, WAITING FOR YOU) o l'inizio dell'ultimo messaggio coi puntini, a
+       destra la pastiglia del modello. Riga 1 resta al solo nome. */
+    .session-sub {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 3px;
+      min-width: 0;
+    }
+    /* [01/12/2026, il proprietario #mw01] La pastiglia non si muove MAI: resta a destra e
+       non si stringe; è l'etichetta a stringersi coi puntini (prima
+       flex-shrink:0 faceva traboccare la riga e la pastiglia sbordava). */
+    .session-sub .session-status-label { margin-top: 0; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .session-sub .session-preview { flex: 1; min-width: 0; margin-top: 0; }
+    .session-sub .session-model-pill { margin-left: auto; flex-shrink: 0; }
+
+    /* Session awaiting input (unread response) — bright highlight */
+    .session-item.awaiting {
+      background: linear-gradient(90deg, rgba(var(--accent-bright-rgb), 0.09) 0%, transparent 100%);
+      border-left-color: var(--accent-bright);
+    }
+    .session-item.awaiting .session-title {
+      color: var(--accent-bright);
+      font-weight: 700;
+    }
+    .session-item.awaiting::after {
+      content: '';
+      position: absolute;
+      right: 46px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--accent-bright);
+      box-shadow: 0 0 8px rgba(var(--accent-bright-rgb), 0.5);
+    }
+    /* Per-agent ready dot (Fix G): the awaiting dot uses the agent color instead
+       of the generic purple accent — Director gold, Council purple, Father red,
+       Raccoon green. */
+    .session-item.director.awaiting::after {
+      background: var(--agent-director);
+      box-shadow: 0 0 8px rgba(var(--agent-director-rgb), 0.5);
+    }
+    .session-item.team-council.awaiting::after {
+      background: var(--agent-council);
+      box-shadow: 0 0 8px rgba(var(--agent-council-rgb), 0.5);
+    }
+    /* Fix 3 (2026-07-21): a fleet card's color derives from its agentType and must
+       PERSIST through every state. The generic `.awaiting` rules above repaint the
+       left border + title with the purple accent — so a done Father went purple
+       like a stock session. Re-assert each fleet agent's own color (border-left +
+       title) when awaiting, so red stays red, purple stays Council-purple, etc.
+       Placed AFTER `.awaiting` so it wins on equal specificity. */
+    .session-item.director.awaiting     { border-left-color: var(--agent-director); }
+    .session-item.team-council.awaiting { border-left-color: var(--agent-council); }
+    .session-item.director.awaiting     .session-title { color: var(--agent-director); }
+    .session-item.team-council.awaiting .session-title { color: var(--agent-council); }
+    /* Session in-progress (Claude actively responding) — border pulse.
+       Fix F: the pulse color is driven by --pulse-rgb (default cyan) so the
+       keyframes are no longer hard-cyan for every agent. Per-agent overrides
+       below repoint --pulse-rgb to the agent color; the custom property is
+       resolved per-element inside the keyframes, so Director pulses gold,
+       Council purple, Father red, Raccoon green. */
+    .session-item.in-progress {
+      --pulse-rgb: var(--cyan-rgb);
+      border-left-color: rgb(var(--pulse-rgb));
+    }
+    .session-item.in-progress .session-title {
+      color: rgb(var(--pulse-rgb));
+    }
+    /* Per-agent in-progress pulse color (Fix F) */
+    .session-item.director.in-progress    { --pulse-rgb: var(--agent-director-rgb); }
+    .session-item.team-council.in-progress { --pulse-rgb: var(--agent-council-rgb); }
+
+    /* B1 (2026-08-11): plain-language state chip in the card header so the LIST
+       reads at a glance — "sta lavorando" (busy) vs "risposta pronta" (done).
+       Text-only micro-label; it complements the existing pulse/ready-dot, adds
+       no new server state. */
+    /* Punti 1+2: the status label now sits UNDER the name (in the preview's slot),
+       not inline in the header — so it reads as the card's primary at-a-glance state. */
+    .session-status-label {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 1px 6px;
+      border-radius: 8px;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.4;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    /* Empty spacer for idle/never-opened cards — keeps row height uniform. */
+    .session-preview-empty { opacity: 0; }
+    /* "risposta pronta" — solid ready color, mirrors the awaiting dot. */
+    .session-status-label.is-awaiting {
+      color: var(--bg, #0a0a0a);
+      background: var(--accent-bright);
+    }
+    /* "sta lavorando" — pulsing cyan outline, echoes the in-progress border. */
+    .session-status-label.is-busy {
+      color: rgb(var(--cyan-rgb));
+      background: rgba(var(--cyan-rgb), 0.12);
+      border: 1px solid rgba(var(--cyan-rgb), 0.7);
+      box-shadow: 0 0 8px rgba(var(--cyan-rgb), 0.35);
+    }
+    /* [17/10/2026] L'attesa dei lavori in sottofondo diceva «waiting» (is-waiting).
+       Dal 01/12/2026 (il proprietario #mw01) dice «working» (is-busy): is-waiting tolto. */
+    /* [01/12/2026, il proprietario #mw01] «done»: chiusa col Wrap. Quieta, mai blu (eredita
+       i toni del vecchio is-stopped del 29/10, tolto con «stopped»). */
+    .session-status-label.is-done {
+      color: var(--text-dim);
+      border: 1px solid var(--text-dim);
+    }
+
+    /* Per-agent "risposta pronta" chip color, matching the ready-dot overrides. */
+    .session-item.director.awaiting     .session-status-label.is-awaiting { background: var(--agent-director); }
+    .session-item.team-council.awaiting .session-status-label.is-awaiting { background: var(--agent-council); }
+
+    .session-item.director {
+      background: rgba(var(--agent-director-rgb), 0.10);
+      /* Card round 1 (2026-08-16): the lone 3px left stripe didn't register —
+         symmetric 4px gold stripes on BOTH sides, equal and more present. */
+      border-left: 4px solid var(--agent-director);
+      border-right: 4px solid var(--agent-director);
+      box-shadow: inset 0 0 0 1px rgba(var(--agent-director-rgb), 0.30);
+    }
+    .session-item.director .session-title { color: #fde68a; font-weight: 700; }
+    /* [12/11/2026 #5dtk] Ogni super agente scelto dal proprietario (plugin «Super agents»)
+       vestito come il Director nel SUO colore (--sc-rgb, messo sulla scheda da
+       superVeste in sessioni-launcher.js): sfondo, due strisce, nome, modello, icona.
+       Il proprietario: «I chose green… so many more things should be green and they are not».
+       Mentre lavora resta la regola comune (blu pulsante, #session-list .is-live). */
+    #session-list .session-item.super-card {
+      background: rgba(var(--sc-rgb), 0.10);
+      border-left: 4px solid rgb(var(--sc-rgb));
+      border-right: 4px solid rgb(var(--sc-rgb));
+      box-shadow: inset 0 0 0 1px rgba(var(--sc-rgb), 0.30);
+      --bleed-rgb: var(--sc-rgb);
+    }
+    #session-list .session-item.super-card:not(.is-live) .session-title { color: rgb(var(--sc-rgb)); font-weight: 700; }
+    #session-list .session-item.super-card .session-time,
+    #session-list .session-item.super-card .session-team-icon { color: rgb(var(--sc-rgb)); opacity: 1; }
+    .session-item.director .session-time { color: var(--agent-director); opacity: 0.85; }
+    /* Item 5 (2026-07-21): the relative-time text ("1 minute ago", "right now")
+       takes each fleet agent's own color, not the default dim purple. Director was
+       already gold above; Council/Father/Raccoon join it here. */
+    .session-item.team-council .session-time { color: var(--agent-council); opacity: 0.85; }
+    /* Item 6 (2026-07-21): the character glyph on a live fleet card (sun=Director,
+       scale=Council, wrench=Father, trash=Raccoon) is COLORED with the agent's own
+       color instead of the monochrome dim default. Full opacity so the hue reads. */
+    .session-item.director     .session-team-icon { color: var(--agent-director); opacity: 1; }
+    .session-item.team-council .session-team-icon { color: var(--agent-council); opacity: 1; }
+
+    /* Director empty-state placeholder — click to start /director.
+       Round 3 (2026-08-16): EMPTY cards are LIGHT GREY, no agent color — the
+       gold arrives only when the Director session is actually live. */
+    .director-placeholder {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 12px 14px;
+      margin-bottom: 6px;
+      border-radius: 12px;
+      cursor: pointer;
+      background: rgba(148, 163, 184, 0.05);
+      border: 1px dashed rgba(148, 163, 184, 0.35);
+      color: rgba(148, 163, 184, 0.75);
+      text-align: left;
+      transition: background 0.15s, border-color 0.15s, transform 0.15s;
+      font-family: inherit;
+    }
+    .director-placeholder:hover,
+    .agent-placeholder:hover {
+      background: rgba(148, 163, 184, 0.10);
+      border-color: rgba(148, 163, 184, 0.55);
+    }
+    .director-placeholder:active { transform: scale(0.98); }
+    .director-placeholder-icon {
+      display: inline-flex;
+      color: rgba(148, 163, 184, 0.75);
+      opacity: 0.9;
+    }
+    .director-placeholder-text,
+    .agent-placeholder-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .director-placeholder .dp-title { font-size: 14px; font-weight: 700; color: rgba(148, 163, 184, 0.75); }
+    .director-placeholder .dp-sub { font-size: 11px; color: rgba(148, 163, 184, 0.6); opacity: 0.8; }
+
+    /* --- Fleet section: the special agents, one colored card each --- */
+    .session-group.fleet-group { margin-bottom: 16px; }
+    .session-group.fleet-group .session-group-label { opacity: 0.9; }
+    .agent-placeholder {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 12px 14px;
+      margin-bottom: 6px;
+      border-radius: 12px;
+      border: 1px dashed rgba(148, 163, 184, 0.35);
+      background: rgba(148, 163, 184, 0.05);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.05s;
+      text-align: left;
+    }
+    .agent-placeholder:active { transform: scale(0.98); }
+    .agent-placeholder-icon {
+      display: inline-flex;
+      opacity: 0.9;
+    }
+    .agent-placeholder .ap-title { font-size: 14px; font-weight: 700; }
+    .agent-placeholder .ap-sub { font-size: 11px; }
+    /* Round 3 (2026-08-16): EMPTY agent cards are all the same LIGHT GREY —
+       per-agent color tints removed from
+       placeholders; the agent's color arrives only on the LIVE session card. */
+    .agent-placeholder .agent-placeholder-icon,
+    .agent-placeholder .ap-title { color: rgba(148, 163, 184, 0.75); }
+    /* 12/10: una trasparenza sola (prima colore 0.6 × opacità 0.6 = 1,9:1). */
+    .agent-placeholder .ap-sub { color: rgba(148, 163, 184, 0.75); }
+    /* Father/Raccoon placeholder rules removed 2026-08-15 (Father retired,
+       Raccoon eliminated — their cards no longer render in the Super-Agents row).
+       Their .team-father/.team-raccoon/.team-spotify rules removed 2026-12-13
+       (#cc13): no session carries those teams any more. */
+
+    /* [17/10/2026] VIVA = lavora o aspetta (classe is-live, sessioni-lista.js). Il proprietario:
+       «WORKING o WAITING col nome e l'etichetta nello stesso blu pulsante, per
+       tutte (anche Director giallo, Council); cliccata resta blu e
+       pulsa: il nome non diventa bianco, la card non diventa viola; finita
+       torna al suo colore». #session-list porta la priorità sopra le regole di
+       squadra, di gruppo e di selezione: un blocco solo, nessun !important. */
+    #session-list .session-item.is-live {
+      --pulse-rgb: var(--cyan-rgb);
+      --bleed-rgb: var(--cyan-rgb);
+      border-left-color: rgb(var(--pulse-rgb));
+    }
+    #session-list .session-item.is-live:not(.active) {
+      box-shadow: inset 0 0 0 1px rgba(var(--cyan-rgb), 0.25);
+    }
+    #session-list .session-item.director.is-live {
+      background: rgba(var(--cyan-rgb), 0.10);
+      border-right-color: rgb(var(--cyan-rgb));
+    }
+    #session-list .session-item.is-live .session-title {
+      color: rgb(var(--cyan-rgb));
+      text-shadow: 0 0 10px rgba(var(--cyan-rgb), 0.45);
+    }
+    #session-list .session-item.is-live .session-time,
+    #session-list .session-item.is-live .session-team-icon { color: rgb(var(--cyan-rgb)); }
+
+    /* JOB 2 (2026-07-22): the Director's sun looked smaller / off-center vs
+       Council/Father/Raccoon. Cause: a LIVE Fleet card drew its glyph through
+       .session-team-icon @ 12px, while the placeholder cards inherited the
+       button's default font-size — so the four Fleet slots never matched, and
+       the sun (thin rays around a small disc) read smallest of all. Normalize
+       EVERY Fleet-slot glyph — live card OR placeholder — to one explicit box,
+       and force the SVG to fill+center it. Now the sun matches its siblings
+       exactly in size AND centering, in every live/placeholder combination.
+       BEFORE: live .session-team-icon = font-size:12px (svg 1em, not centered);
+               placeholders = 1em of UA button default. AFTER: all = 16px box,
+               svg 16x16 block, centered via inline-flex align/justify. */
+    .fleet-group .session-team-icon,
+    .director-placeholder-icon,
+    .agent-placeholder-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+      line-height: 1;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .fleet-group .session-team-icon svg,
+    .director-placeholder-icon svg,
+    .agent-placeholder-icon svg {
+      width: 16px;
+      height: 16px;
+      display: block;
+    }
+    /* R4 punto 2 (2026-08-16): on the ACTIVE Super-Agent card the glyph scales
+       up to own the wider full-bleed gutter. Card round 2 (same day): 26px was
+       too big and sat too far right — 20px, pulled 3px left so it centers
+       optically in the gutter. */
+    .fleet-group .session-item.active .session-team-icon {
+      font-size: 20px;
+      width: 20px;
+      height: 20px;
+      margin-left: -3px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .fleet-group .session-item.active .session-team-icon svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    /* --- Inline compose box (click-to-compose) --- */
+    .agent-compose {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: -2px 0 8px;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(148, 163, 184, 0.06);
+    }
+    .agent-compose-input {
+      width: 100%;
+      box-sizing: border-box;
+      resize: vertical;
+      min-height: 54px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(15, 23, 42, 0.35);
+      color: var(--text, #e2e8f0);
+      font: inherit;
+      font-size: 13px;
+      line-height: 1.4;
+      outline: none;
+    }
+    .agent-compose-input:focus { border-color: rgba(148, 163, 184, 0.7); }
+    .agent-compose-send {
+      align-self: flex-end;
+      padding: 6px 16px;
+      border-radius: 8px;
+      border: none;
+      background: rgba(148, 163, 184, 0.2);
+      color: var(--text, #e2e8f0);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .agent-compose-send:hover { background: rgba(148, 163, 184, 0.35); }
+
+    /* SELETTORE MODELLO ALLO SPAWN (2026-08-16, round #6) — the action row of
+       the compose box: model picker on the LEFT, Send on the right. Without a
+       picker (non Super-Agent) Send stays exactly where it was: right-aligned. */
+    .agent-compose-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .agent-compose-actions .agent-compose-send { align-self: auto; }
+    .agent-compose-model-btn {
+      margin-right: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(15, 23, 42, 0.35);
+      color: var(--text, #e2e8f0);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .agent-compose-model-btn:hover { border-color: rgba(148, 163, 184, 0.7); }
+    .agent-compose-model-btn .acm-caret { font-size: 10px; opacity: 0.6; }
+
+    /* NEW SESSION COMPOSE (2026-08-19) — the very same compose box as a
+       Super-Agent card's, but anchored ABOVE its button: it is inserted as the
+       first child of #sidebar-footer, so it stacks on top of the New Session /
+       trash row and pushes the scrollable session list, instead of hanging off
+       the bottom of the screen. */
+    .agent-compose--above { margin: 0 0 10px; }
+    /* The New Session panel is the SAME component as a Super-Agent card's; it
+       was only missing its accent, so it fell through to the bare grey default
+       and read as a different widget. Like every other panel it wears its own
+       launcher's colour — here #sidebar-footer .new-session-btn's accent-bright,
+       the same gradient/border family. Nothing bespoke: same rules, same shape,
+       different variable. */
+    .agent-compose.agent-overseer { background: rgba(var(--accent-bright-rgb), 0.10); border-color: rgba(var(--accent-bright-rgb), 0.45); }
+    .agent-compose.agent-overseer .agent-compose-send { background: rgba(var(--accent-bright-rgb), 0.25); color: var(--accent-bright); }
+    .agent-compose.agent-overseer .agent-compose-send:hover { background: rgba(var(--accent-bright-rgb), 0.4); }
+    /* Per-agent Send accents */
+    .agent-compose.agent-council .agent-compose-send { background: rgba(var(--agent-council-rgb), 0.25); color: var(--agent-council); }
+    .agent-compose.agent-council .agent-compose-send:hover { background: rgba(var(--agent-council-rgb), 0.4); }
+    .agent-compose.agent-director .agent-compose-send { background: rgba(var(--agent-director-rgb, 253, 224, 71), 0.25); color: #fde68a; }
+    .agent-compose.agent-director .agent-compose-send:hover { background: rgba(var(--agent-director-rgb, 253, 224, 71), 0.4); }
+
+    /* JOB 3(b) (2026-07-22): tint the whole optional-first-message BOX with the
+       member's own color — Director yellow, Council blue — so
+       the compose box reads as that Super-Agent's. (Father/Raccoon rules
+       removed 2026-08-15.) */
+    .agent-compose.agent-director { background: rgba(var(--agent-director-rgb), 0.10); border-color: rgba(var(--agent-director-rgb), 0.45); }
+    .agent-compose.agent-council  { background: rgba(var(--agent-council-rgb), 0.10);  border-color: rgba(var(--agent-council-rgb), 0.45); }
+
+    /* --- JOB 3: Fleet agent card titles in UPPERCASE (display only) --- */
+    /* Scoped to the Fleet group only — it contains exclusively agent cards
+       (Director + Council + Father, placeholder or live). Normal project/other
+       sessions live in the Waiting/Working groups and stay unaffected. This is
+       display-only (text-transform); the stored session title is NOT mutated. */
+    .fleet-group .ap-title,
+    .fleet-group .dp-title,
+    .fleet-group .session-item .session-title {
+      text-transform: uppercase;
+    }
+
+    /* View toggle + grid view removed 2026-04-14 — list view is the only mode. */
+    /* Card round 2 (2026-08-16): generic card glyph (chat bubble & team icons)
+       12px â†’ 16px explicit box, centered — matches the Fleet-slot 16px norm. */
+    .session-team-icon {
+      display: inline-flex;
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+      line-height: 1;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      opacity: 0.7;
+    }
+    .session-team-icon svg { width: 16px; height: 16px; display: block; }
+    .session-dot { display: none; }
+
+    /* Session card wrapper */
+    .session-item-wrap {
+      position: relative;
+      border-radius: 12px;
+      margin-bottom: 4px;
+    }
+
+    .session-delete {
+      background: none;
+      border: none;
+      font-size: 14px;
+      cursor: pointer;
+      padding: 8px 10px;
+      min-width: 36px;
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+      border-radius: 8px;
+      -webkit-tap-highlight-color: transparent;
+      flex-shrink: 0;
+    }
+
+    /* R4 punto 3 (2026-08-16): the trash is ALWAYS visible on every session
+       card (before: opacity 0, revealed only on :hover — invisible on touch).
+       Discreet grey that doesn't catch the eye; NO red anywhere, hover/press
+       just brighten the same neutral grey. */
+    .session-delete { opacity: 0.25; color: rgba(148, 163, 184, 0.9); }
+    /* Card round 2 (2026-08-16): on the ACTIVE card the widened side padding
+       pushed the trash inward — nudge it back toward the right stripe. */
+    .session-item.active .session-delete { margin-right: -10px; }
+    .session-item:hover .session-delete { opacity: 0.5; }
+    .session-delete:hover { opacity: 0.8 !important; color: rgba(203, 213, 225, 0.9); }
+    .session-delete:active { opacity: 1 !important; color: rgba(203, 213, 225, 1); background: rgba(148, 163, 184, 0.12); }
+

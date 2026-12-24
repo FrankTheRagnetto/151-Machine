@@ -1,0 +1,706 @@
+/* === Claude Code usage pill (public/js/uso-claude.js, #pl13) ===
+   In #sidebar-header: one segment per limit of the chosen plan (Pro 2, Max 3,
+   Ultra 2), each % coloured by level. A real <button>; its tap area grows to
+   44px with the shared ::after rule further down. */
+.cc-usage {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+  padding: 0 var(--space-3);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--motion-fast) var(--ease-out),
+              border-color var(--motion-fast) var(--ease-out),
+              opacity var(--motion-base) var(--ease-out);
+}
+.cc-usage:hover { border-color: var(--border-bright); }
+.cc-usage:active,
+.cc-usage[aria-expanded="true"] {
+  background: rgba(var(--accent-rgb), 0.14);
+  border-color: rgba(var(--accent-rgb), 0.34);
+}
+.cc-usage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cc-usage.tb-hidden { display: none; }
+/* Last-known numbers (snapshot > 5 min, or the server's last-known-good):
+   still shown, visibly older. Cleared by the next good poll. */
+.cc-usage[data-stale="1"] { opacity: 0.6; }
+.cc-usage .cc-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.cc-usage .cc-ico { display: inline-flex; color: var(--text-dim); }
+.cc-usage .cc-ico svg { display: block; width: 13px; height: 13px; }
+.cc-usage .cc-seg[data-level="low"]   .cc-val { color: var(--green); }
+.cc-usage .cc-seg[data-level="mid"]   .cc-val { color: var(--orange); }
+.cc-usage .cc-seg[data-level="high"]  .cc-val { color: var(--red); }
+.cc-usage .cc-seg[data-level="empty"] .cc-val { color: var(--text-dim); }
+
+/* Usage popup — fixed, positioned by uso-claude.js under the pill that was tapped.
+   Above the sidebars (--z-popover), because the pill also lives in one. */
+#cc-usage-popup {
+  position: fixed;
+  z-index: var(--z-popover);
+  background: var(--bg-deep);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--r-md);
+  padding: var(--space-3) 14px;
+  font-size: var(--fs-xs);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+#cc-usage-popup.up-enter { animation: upEnter var(--motion-fast) var(--ease-out); }
+@keyframes upEnter {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+#cc-usage-popup .up-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+/* #pl13: the plan picker, one tap. Three equal buttons, big enough for a thumb. */
+#cc-usage-popup .up-plans {
+  display: flex;
+  margin: 0 0 12px;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+#cc-usage-popup .up-plan {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 0;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#cc-usage-popup .up-plan + .up-plan { border-left: 1px solid var(--border-bright); }
+#cc-usage-popup .up-plan[aria-pressed="true"] { background: var(--accent); color: var(--bg-deep); }
+#cc-usage-popup .up-plan:focus { outline: none; }
+#cc-usage-popup .up-plan:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#cc-usage-popup .up-row { margin-bottom: 10px; }
+#cc-usage-popup .up-row:last-of-type { margin-bottom: 0; }
+#cc-usage-popup .up-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+#cc-usage-popup .up-label {
+  color: var(--text-dim);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+#cc-usage-popup .up-value {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+/* When the number was read, beside it (#pf82). */
+#cc-usage-popup .up-read {
+  margin-right: var(--space-2);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+#cc-usage-popup .up-bar {
+  height: 8px;
+  background: rgba(var(--border-rgb), 0.18);
+  border-radius: var(--r-xs);
+  margin-top: 6px;
+  overflow: hidden;
+}
+#cc-usage-popup .up-fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: var(--r-xs);
+  /* No width transition: the popup is rebuilt on every refresh, so it never
+     ran — and width is a layout property anyway. */
+}
+#cc-usage-popup .up-fill[data-level="low"]   { background: var(--green); }
+#cc-usage-popup .up-fill[data-level="mid"]   { background: var(--orange); }
+#cc-usage-popup .up-fill[data-level="high"]  { background: var(--red); }
+#cc-usage-popup .up-fill[data-level="empty"] { background: rgba(var(--border-rgb), 0.3); }
+#cc-usage-popup .up-resets {
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+#cc-usage-popup .up-resets strong { color: var(--text); font-weight: 600; }
+#cc-usage-popup .up-note {
+  font-size: 10px;
+  color: var(--text-dim);
+  margin-top: 10px;
+  font-style: italic;
+}
+
+/* The model menu (sessioni-launcher.js apriMenuModelli, which also places it): under
+   the chip in the chat and by the model button of the New Session box, so above the
+   sidebars. Same visual family as the usage popup above. */
+#model-pick-popup {
+  position: fixed;
+  z-index: var(--z-popover);
+  box-sizing: border-box;
+  width: 180px;
+  background: #0a0a1a;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 10px;
+  padding: 8px;
+  font-size: 12px;
+  color: rgba(255,255,255,0.85);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#model-pick-popup .mp-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+#model-pick-popup .mp-row:hover { background: rgba(255,255,255,0.08); }
+#model-pick-popup .mp-row[data-active="1"] {
+  color: var(--green, #4ade80);
+  font-weight: 600;
+}
+#model-pick-popup .mp-check { font-size: 11px; }
+
+#toolbar-slot {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 2px 11px;
+  flex-shrink: 0;
+}
+
+/* Il posto della barra (File · Wrap · Copy) è tenuto dal PRIMO disegno della
+   vista sessione (12/10/2026): i bottoni arrivano dopo, quando quick-actions ha
+   letto la sua config, e prima la barra spuntava spingendo su il compositore di
+   53px (6 + 36 + 11). Vuota e invisibile finché non arrivano; a modalità
+   offline no (lì la config può non arrivare mai e resterebbe un buco). */
+html:not([data-modalita="offline"]) #app.view-session #toolbar-slot.slot--hidden {
+  display: flex !important;
+  visibility: hidden;
+  min-height: 53px;
+}
+#toolbar-slot .toolbar-action {
+  /* DIMENSIONS — all three cards must be identical. Primary gets colors only, never size changes.
+     flex:1 1 0 + fixed height + identical padding + identical border-radius = guaranteed equal width. */
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(var(--border-rgb), 0.14);
+  border: 1px solid rgba(var(--border-rgb), 0.28);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  opacity: 0.85;
+  touch-action: manipulation;
+  transition: all 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+#toolbar-slot .toolbar-action:hover {
+  opacity: 1;
+}
+#toolbar-slot .toolbar-action:active {
+  transform: scale(0.94);
+  opacity: 1;
+}
+#toolbar-slot .toolbar-action.is-primary {
+  border-color: rgba(var(--accent-bright-rgb), 0.32);
+  background: rgba(var(--accent-bright-rgb), 0.18);
+  color: var(--accent-bright);
+  opacity: 1;
+}
+#toolbar-slot .toolbar-action .action-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+#toolbar-slot .toolbar-action .action-icon svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  display: block;
+}
+#toolbar-slot .toolbar-action .action-label {
+  white-space: nowrap;
+}
+/* === Mobile Polish (S24 Ultra: ~412px viewport) === */
+@media (max-width: 600px) {
+  /* Toolbar: full-row equal buttons, labels always visible */
+  #toolbar-slot { padding: 6px 2px 11px; gap: 6px; }
+  #toolbar-slot .toolbar-action { height: 36px; }
+  #toolbar-slot .toolbar-action .action-label { font-size: 13px; }
+
+  /* Messages: tighter for small screens */
+  .message { padding: 7px 11px 6px; font-size: 14px; line-height: 1.5; }
+  .message.assistant { max-width: 100%; }
+  .message.user { max-width: 85%; }
+  #messages { padding: 8px; }
+  #messages > * + * { margin-top: 6px; }
+
+  /* Input area: slimmer */
+  #input-area { margin: 0 8px 8px; margin-bottom: calc(max(8px, var(--bottom-inset)) + var(--keyboard-height, 0px)); padding: 4px 4px 4px 10px; border-radius: 20px; }
+  /* Phone: font drops to 14px (line = 19.6px). Inside the shared 38px min-height
+     that leaves 18.4px of slack, so the padding must be ~9px — the old 6px left
+     6.4px of dead space under the text and the line read as sitting high-left of
+     centre. Horizontal padding stays tight to keep typing width. */
+  #message-input { padding: 9px 4px; font-size: 14px; }
+
+  /* [2026-10-16] The status-bar rules that lived here went with the black
+     bar. The phone's usage pill is styled with .cc-usage (Slot System). */
+
+  /* Code blocks in messages */
+  .message pre { font-size: 12px; }
+  .message code { font-size: 12px; }
+}
+
+/* === Tool Process Group (collapsible) === */
+.tool-process-group {
+  margin: var(--space-1) 0;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(255,255,255,0.05);
+  background: rgba(255,255,255,0.012);
+  overflow: hidden;
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+.tool-process-group:hover { border-color: rgba(255,255,255,0.09); }
+.tool-process-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+  font-size: var(--fs-xs);
+  color: rgba(255,255,255,0.4);
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--motion-fast) var(--ease-out);
+}
+.tool-process-header:hover { color: rgba(255,255,255,0.6); }
+.tool-process-header:active { opacity: 0.7; }
+.tool-process-arrow {
+  font-size: 8px;
+  transition: transform var(--motion-base) var(--ease-out);
+  color: rgba(255,255,255,0.3);
+}
+.tool-process-open .tool-process-arrow { transform: rotate(90deg); }
+.tool-process-label { font-weight: 500; }
+.tool-process-body {
+  display: none;
+  padding: 2px 6px 4px;
+}
+.tool-process-open .tool-process-body { display: block; }
+/* Closed state — minimal */
+/* #k44g: leggibile (prima bianco al 40% dentro un riquadro al 50%). */
+.tool-process-closed .tool-process-header { color: var(--text-dim); }
+.tool-process-closed {
+  border-color: rgba(255,255,255,0.02);
+}
+.tool-process-closed .tool-process-header { padding: 3px 10px; }
+
+/* === Tool Activity Cards === */
+.tool-activity-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  margin: 1px 0;
+  background: rgba(255,255,255,0.015);
+  border: 1px solid rgba(255,255,255,0.04);
+  border-radius: 6px;
+  font-size: 11px;
+  color: rgba(255,255,255,0.4);
+  transition: opacity 0.3s, border-color 0.2s, max-height 0.3s;
+  max-height: 32px;
+  overflow: hidden;
+}
+/* Completed cards collapse and vanish */
+.tool-activity-card.tool-activity-done {
+  opacity: 0;
+  max-height: 0;
+  padding: 0 10px;
+  margin: 0;
+  border: none;
+  transition: opacity 0.3s, max-height 0.4s ease 0.1s, padding 0.4s ease 0.1s;
+  pointer-events: none;
+}
+.tool-activity-card--sensitive {
+  border-color: rgba(var(--orange-rgb),0.15);
+  background: rgba(var(--orange-rgb),0.02);
+}
+.tool-activity-card-icon { font-size: 11px; flex-shrink: 0; }
+.tool-activity-card-name { font-weight: 500; color: rgba(255,255,255,0.55); white-space: nowrap; font-size: 11px; }
+.tool-activity-card-detail {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: monospace;
+  font-size: 10px;
+  color: rgba(255,255,255,0.25);
+}
+.tool-activity-card-status {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(var(--orange-rgb),0.12);
+  color: var(--orange);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.tool-activity-card-status.tool-activity-card-done {
+  background: rgba(74,222,128,0.08);
+  color: rgba(74,222,128,0.5);
+}
+
+/* Tool output content (collapsible) */
+.tool-output-content {
+  display: none;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  background: var(--surface-code);
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.tool-activity-has-output {
+  flex-wrap: wrap;
+  max-height: none !important;
+  opacity: 1 !important;
+  padding: 4px 10px !important;
+  margin: 1px 0 !important;
+  cursor: pointer;
+}
+.tool-output-expanded .tool-output-content {
+  display: block;
+}
+.tool-activity-has-output .tool-activity-card-status {
+  background: rgba(var(--cyan-rgb), 0.1);
+  color: var(--cyan);
+}
+
+/* [2026-09-10] Tolto il vestito della linea del tempo degli strumenti
+   (~170 righe di regole .tt-*, spina + pallini + onda + @keyframes tt-pulse).
+   Le disegnava SOLO public/js/tool-timeline.js, file mai agganciato a
+   index.html e tolto oggi insieme all'interruttore window.TIMELINE_UI.
+   La strada viva resta quella qui sopra: .tool-activity-card. */
+.tool-activity-has-output .tool-activity-card-status::after {
+  content: ' ▸';
+}
+.tool-output-expanded .tool-activity-card-status::after {
+  content: ' ▾';
+}
+
+/* [2026-10-12] Tolte le viste a tutto schermo dei 4 portali della scuola (World, Admin,
+   Insegnante, Famiglie) e il loro caricatore: i portali sono usciti dalla Machine. */
+
+/* [2026-10-16] Tolta la vista Idea Dumper (il proprietario: «togli l'Idea Dumper del tutto»). */
+
+/* [12/11/2026] Tolto lo schermo di blocco dell'impronta (#bio-lock): si entra
+   con la sola parola d'accesso, l'app non si richiude più (il proprietario). */
+
+/* Deploy card — inline marker appended after full-restart reconnect */
+.deploy-card {
+  border-left: 3px solid #8aff8a;
+  background: rgba(138, 255, 138, 0.06);
+  padding: 10px 14px;
+  margin: 12px 0;
+  font-family: monospace;
+  font-size: 13px;
+  border-radius: 4px;
+}
+.deploy-card-header { font-weight: bold; color: #8aff8a; margin-bottom: 6px; }
+.deploy-card-body > div { margin: 2px 0; opacity: 0.9; }
+.deploy-card-sha { opacity: 0.5; font-size: 11px; }
+
+
+/* [2026-09-22, secondo giro di potatura] Tolto il vestito del wiki offline
+   (~246 righe): #wiki-section, #wiki-search-bar, .wiki-icon, #wiki-input,
+   .wiki-mic, .wiki-clear, .wiki-loading, .wiki-pulse, .wiki-status,
+   #wiki-results, .wiki-result-item, #wiki-article-view, .wiki-article-header,
+   .wiki-article-title, .wiki-close-btn, .wiki-frame, .wiki-offline,
+   .wiki-active e i tre @keyframes wikiMicPulse / wikiMicDot / wikiPulse.
+   Li disegnava SOLO il modulo wiki, cancellato stamattina insieme a
+   server/wiki.js. Verificato prima di togliere: nessun class=, nessun
+   classList, nessun innerHTML e nessun id li nomina piu' in public/,
+   plugins/, server/, tests/, tools/, electron/ o app/android/app/src. */
+
+/* === A11y + mobile polish (Stage 7 of UI refresh) === */
+
+/* Unified focus-visible outline — only shown for keyboard navigation, never on click.
+   Wins over per-component `outline: none` because :focus-visible appears later in
+   source order with the same specificity. */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible,
+.session-item:focus-visible {
+  outline: 2px solid rgba(var(--accent-bright-rgb), 0.65);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+/* Restore native rounding for elements that already have it */
+.session-item:focus-visible {
+  border-radius: inherit;
+}
+
+/* Narrow-phone sidebar: don't squeeze the layout below ~375px screens */
+@media (max-width: 380px) {
+  #sidebar { width: 88vw; max-width: 320px; }
+}
+
+
+/* ─── Bersagli di tocco da 44px senza cambiare l'aspetto (12/10/2026) ───────
+   I bottoni piccoli restano disegnati uguali; un ::after trasparente, centrato
+   sul bottone, allarga solo l'area che prende il dito a 44×44. Dove due
+   bottoni sono vicini (copia/ascolta, 8px fra loro) l'area si ferma a metà
+   strada per non rubare il tocco al vicino: lì vale 44 in altezza, 40 in largo. */
+#trash-close,
+.trash-item-actions button,
+#apps-close,
+#apps-back,
+.session-delete,
+#header-model-chip,
+.restart-retry,
+.cc-usage { position: relative; }
+#trash-close::after,
+.trash-item-actions button::after,
+#apps-close::after,
+#apps-back::after,
+.session-delete::after,
+#header-model-chip::after,
+.restart-retry::after,
+#scroll-bottom-btn::after,
+.cc-usage::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+/* La × di «elimina per sempre» è stretta (~27px): 10px di spazio da Restore
+   così la sua area da 44 non copre il bordo di Restore. */
+.trash-item-actions .trash-purge { margin-left: 4px; }
+/* La pillola del modello taglia il testo lungo con overflow: «clip» con un
+   margine lascia uscire l'area di tocco senza far uscire il testo (la
+   .tb-val dentro taglia da sé con l'ellissi). */
+#header-model-chip { overflow: clip; overflow-clip-margin: 12px; }
+.message .copy-btn::after,
+.message.assistant .listen-btn::after,
+.message.assistant .director-btn::after {
+  content: '';
+  position: absolute;
+  top: -10px;
+  bottom: -10px;
+}
+.message .copy-btn::after { left: -4px; right: -8px; }
+.message.assistant .listen-btn::after { left: -8px; right: -4px; }
+/* #sd69 il sole: la sua area finisce dove comincia quella dell'altoparlante. */
+.message.assistant .director-btn::after { left: -8px; right: 0; }
+
+/* [22/12/2026 #k44g] Gli altri bersagli piccoli: stessa tecnica, ma ognuno si
+   allarga solo dove il vicino non c'è. Mai due aree una sull'altra. */
+#toolbar-slot .toolbar-action,
+.agent-compose-send,
+.agent-compose-model-btn,
+.trash-vbtn,
+.attachment-chip .remove,
+.tool-card-header,
+.thinking-collapsed { position: relative; }
+#toolbar-slot .toolbar-action::after,
+.agent-compose-send::after,
+.agent-compose-model-btn::after,
+.trash-vbtn::after,
+.attachment-chip .remove::after,
+.tool-card-header::after,
+.thinking-collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+#toolbar-slot .toolbar-action::after { top: -5px; bottom: -5px; }
+.agent-compose-send::after,
+.agent-compose-model-btn::after { top: -8px; bottom: -8px; }
+/* La lettura del cestino taglia ai bordi (overflow) e ha la × sopra: si cresce
+   in giù e verso il titolo, che non si tocca. */
+.trash-vbtn::after { top: 0; bottom: -11px; }
+#trash-viewer-back::after { right: -11px; }
+#trash-viewer-copy::after { left: -11px; }
+/* Allegati su più righe: 36 in altezza, il passo delle righe, o la × toglie quello sotto. */
+.attachment-chip .remove::after { top: -9px; bottom: -9px; left: -20px; right: -12px; }
+/* Righe della chat: in alto e in basso c'è lo spazio fra le bolle (6px); fra due
+   righe attaccate lo spazio è di quella sopra. */
+.tool-card { overflow: clip; overflow-clip-margin: 7px; }
+.tool-card-header::after { top: -7px; bottom: -6px; }
+.tool-card + .tool-card .tool-card-header::after { top: 0; }
+.tool-card.open .tool-card-header::after { bottom: 0; }
+.thinking-collapsed::after { top: -14px; bottom: -7px; }
+.thinking-collapsed + .thinking-collapsed::after { top: 0; }
+
+/* Le righe del menu del modello sono attaccate: l'area invisibile ruberebbe
+   il tocco alla vicina, quindi col dito sono alte 44 davvero. */
+@media (pointer: coarse) {
+  #model-pick-popup .mp-row { box-sizing: border-box; min-height: 44px; }
+}
+
+/* Cestino della sessione: sui dispositivi a tocco non c'è :hover che lo
+   accenda, e a 0.25 non si vedeva. */
+@media (hover: none) {
+  .session-delete { opacity: 0.5; }
+}
+
+/* Cestino: «Show more» dopo le prime 50 righe (sessioni-cestino.js renderTrashList). */
+.trash-more {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--border-rgb), 0.28);
+  background: rgba(var(--border-rgb), 0.14);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.trash-more:hover { color: var(--text); }
+
+/* ─── Le modalità (2026-10-07, rifatte dopo la prova del proprietario) ───────────────
+   public/js/modalita.js. Lo stato lo dice la pillola «pc» della barra in
+   alto; qui solo cosa si spegne.
+   [2026-10-12] SOLO PI (chat in sola lettura, #solo-pi-nota) è tolta con la
+   Machine sul Pi.
+   OFFLINE — tutto in grigio (dal 12/10 l'intrattenimento e i collegamenti
+   alla scuola non ci sono più). Il grigio è lo stesso per tutti: solo ciò che
+   non può funzionare si spegne. */
+html[data-modalita="offline"] #session-list,
+html[data-modalita="offline"] #sidebar-footer,
+html[data-modalita="offline"] #messages,
+html[data-modalita="offline"] #input-area,
+html[data-modalita="offline"] #header-model-chip,
+html[data-modalita="offline"] #all-teams-btn,
+html[data-modalita="offline"] .apps-card {
+  opacity: 0.5;          /* /designer 07/10: 0.35 rendeva i titoli illeggibili (2,6:1) */
+  filter: grayscale(1);
+  pointer-events: none;
+}
+html[data-modalita="offline"] .apps-card { cursor: default; }
+html[data-modalita="offline"] #empty-state { display: none !important; }
+#casa-offline { display: none; }
+html[data-modalita="offline"] #casa-offline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 28px 16px 8px;
+  max-width: 520px;
+  width: 100%;
+  margin: 0 auto;
+}
+#casa-offline .casa-titolo { font-size: 17px; font-weight: 600; color: var(--text); }
+#casa-offline .casa-sotto { margin-top: -6px; font-size: 13px; line-height: 1.45; color: var(--text-dim); }
+#casa-offline .casa-cambia {
+  align-self: flex-start; min-height: 44px; padding: 0 16px;
+  font: inherit; font-size: 14px; color: var(--accent);
+  background: transparent; border: 1px solid var(--accent); border-radius: var(--r-md);
+}
+html[data-senza-accesso="si"] #messages,
+html[data-senza-accesso="si"] #session-list { display: none !important; }
+
+/* Sudo dal telefono (07/11/2026): la casella della password. public/js/sudo-telefono.js */
+.sudo-velo {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10050;
+  background: rgba(4, 2, 14, 0.72);
+  display: flex; align-items: flex-end; justify-content: center;
+  padding: 16px 16px 28px;
+}
+.sudo-carta {
+  width: 100%; max-width: 440px; box-sizing: border-box;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 16px;
+  padding: 20px 18px 16px;
+}
+.sudo-titolo { font-size: 18px; font-weight: 600; }
+.sudo-sotto { margin-top: 6px; font-size: 14px; color: var(--text-dim); }
+.sudo-comando {
+  display: block; margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+  background: var(--surface-code); font-size: 13px; line-height: 1.4;
+  white-space: pre-wrap; word-break: break-all; max-height: 30vh; overflow: auto;
+}
+.sudo-campo {
+  display: block; width: 100%; box-sizing: border-box; margin-top: 14px;
+  padding: 14px 12px; font-size: 17px; border-radius: 10px;
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+}
+.sudo-campo:focus { outline: none; border-color: var(--accent); }
+.sudo-bottoni { display: flex; margin-top: 14px; }
+.sudo-bottoni button {
+  flex: 1; min-height: 50px; font-size: 16px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--border);
+}
+.sudo-bottoni button + button { margin-left: 10px; }
+.sudo-no { background: transparent; color: var(--text); }
+.sudo-si { background: var(--accent); color: var(--bg); font-weight: 600; border-color: var(--accent); }
+.sudo-bottoni button:disabled { opacity: 0.5; }
+.sudo-stato { margin-top: 8px; min-height: 18px; font-size: 13px; color: var(--text-dim); }
+
+/* «!comando» nella chat (07/11/2026): l'uscita la scrive il PC. server/comando-chat.js */
+.message.comando {
+  background: rgba(4, 2, 14, 0.6);
+  border: 1px solid rgba(var(--border-rgb), 0.16);
+  margin-right: auto;
+  border-bottom-left-radius: var(--r-sm);
+  max-width: 100%;
+}
+.message.comando .msg-role { color: var(--text-dim); }
+.message.comando pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden;
+  max-height: 60vh; overflow-y: auto; font-size: 12px; line-height: 1.4;
+}

@@ -2,8 +2,8 @@
 // [2026-09-30] Ordine del proprietario: «chiudono il turno dicendo "ti avviso quando
 // finisce" e poi non avvisano mai». Causa misurata: quando un lavoro in
 // background finisce il CLI riaccende il modello DA SOLO, ma
-// SdkSession._consume inoltrava un messaggio solo se c'era un turno aperto da
-// il proprietario — la risposta finiva nel vuoto. Prova PURA (niente SDK, niente disco):
+// SdkSession._consume inoltrava un messaggio solo se c'era un turno aperto dal
+// proprietario — la risposta finiva nel vuoto. Prova PURA (niente SDK, niente disco):
 // si guida SdkSession.prototype._route su un `this` fatto a mano con la
 // sequenza VERA registrata dalla sonda del 30/09 (SDK 0.3.283).
 const assert = require('assert');

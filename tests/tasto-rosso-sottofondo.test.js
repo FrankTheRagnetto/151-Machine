@@ -1,5 +1,5 @@
 'use strict';
-// [17/10/2026] il proprietario: «se voglio fermarla la apro e premo il tasto rosso di
+// [17/10/2026] Il proprietario: «se voglio fermarla la apro e premo il tasto rosso di
 // interruzione». Il tasto della card è stato tolto: il tasto rosso della chat
 // deve fermare ANCHE i lavori in sottofondo che tengono la sessione in WAITING
 // (turno in attesa, o turno già chiuso). Scrivere un messaggio durante il

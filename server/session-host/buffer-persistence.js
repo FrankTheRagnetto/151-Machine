@@ -321,29 +321,6 @@ async function drainAndStop() {
   for (const sid of sids) await _flushSession(sid);
 }
 
-/**
- * Test helper — wipe the buffer dir + in-memory state. Never call from daemon.
- */
-function _testReset() {
-  if (_flushTimer) { clearInterval(_flushTimer); _flushTimer = null; }
-  _state.clear();
-  try {
-    const files = fs.readdirSync(BUFFER_DIR);
-    for (const f of files) {
-      try { fs.unlinkSync(path.join(BUFFER_DIR, f)); } catch {}
-    }
-  } catch {}
-}
-
-/**
- * Test helper — clear ONLY the in-memory state, leaving files on disk.
- * Simulates a daemon crash (RAM gone, disk intact). Never call from daemon.
- */
-function _testResetMemoryOnly() {
-  if (_flushTimer) { clearInterval(_flushTimer); _flushTimer = null; }
-  _state.clear();
-}
-
 module.exports = {
   append,
   flushNow,
@@ -352,8 +329,6 @@ module.exports = {
   cleanupOld,
   drainAndStop,
   _setLogger,
-  _testReset,
-  _testResetMemoryOnly,
   BUFFER_DIR,
   FILE_CAP_BYTES,
   FLUSH_INTERVAL_MS,

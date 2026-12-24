@@ -18,8 +18,10 @@ window.pushInputHistory = function(sessionId, text) {
 // --- Sending Messages ---
 var _sending = false;
 
+var _invioAnnullato = false; // [#4g5t] la × premuta mentre un invio aspetta il suo allegato
 function setSendingLock(active) {
   _sending = active;
+  if (active) _invioAnnullato = false;
   var btn = document.getElementById('send-btn-new');
   var bar = document.getElementById('attachment-bar');
   if (btn) {
@@ -61,13 +63,10 @@ window.sendMessage = async function sendMessage() {
   if (_sending) return;
 
   const messageInput = $('#message-input');
-  const commandPicker = $('#command-picker');
   const sendBtn = $('#send-btn-new');
-  const attachmentBar = $('#attachment-bar');
 
   console.log('[attach] sendMessage entry', {
     pendingFiles: (window.pendingFiles && window.pendingFiles.length) || 0,
-    pluginPending: (typeof window.getPendingFiles === 'function' ? window.getPendingFiles().length : 'n/a'),
     path: 'sendMessage'
   });
 
@@ -75,6 +74,17 @@ window.sendMessage = async function sendMessage() {
   if (!text && pendingFiles.length === 0) return;
   window.pushInputHistory(window.activeSessionId, text);
   if (!activeSessionId) return;
+  // [#k44g] La chat di partenza: dopo un'attesa «quella aperta adesso» può essere un'altra.
+  const sid = activeSessionId;
+  // Ha cambiato chat mentre l'allegato saliva: il messaggio parte per la sua, lo schermo non si tocca.
+  // (switchSession ha già salvato testo e allegati nella bozza di sid: è partita, si svuota.)
+  function partitoDaFuori(allegati) {
+    if (activeSessionId === sid) return false;
+    setSendingLock(false);
+    _safeStore('draft', function() { saveDraft(sid, '', []); });
+    _mandaDaFuori(sid, text, allegati);
+    return true;
+  }
 
   var hasFiles = pendingFiles.length > 0;
   if (hasFiles) setSendingLock(true);
@@ -86,10 +96,10 @@ window.sendMessage = async function sendMessage() {
     _safeStore('awaiting', persistAwaiting);
     renderSessionList();
   }
-  // il proprietario risponde: la notifica di questa sessione sparisce ovunque.
+  // Il proprietario risponde: la notifica di questa sessione sparisce ovunque (11/10/2026).
   try { if (typeof window.segnaLetta === 'function') window.segnaLetta(activeSessionId); } catch (e) {}
 
-  // «!comando»: lo esegue il PC (server/comando-chat.js).
+  // «!comando» (il proprietario 07/11/2026): lo esegue il PC (server/comando-chat.js).
   // Claude non si ferma se sta lavorando e non parte: niente «thinking».
   if (!hasFiles && /^!\s*\S/.test(text) && !/^!!/.test(text)) {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -110,9 +120,16 @@ window.sendMessage = async function sendMessage() {
     return;
   }
 
+  // [22/12/2026 #k44g] Fermo e scrivo subito: il testo di servizio dello stop non parte
+  // più sopra il messaggio del proprietario; la risposta fermata si chiude adesso.
+  window.chiudiStopInCorso();
+
   // If busy, inject the message mid-stream:
   // Stop current response, show user message, then re-send with interruption context
-  if (streaming) {
+  // [22/12/2026 #k44g] Senza connessione non si ferma niente: il messaggio va in attesa (ramo
+  // sotto) e parte al riaggancio. Prima lo stop lanciava su un socket non aperto (messaggio
+  // perso, con «Sent») o segnava «[Stopped by user]» una risposta che il server scriveva ancora.
+  if (streaming && ws && ws.readyState === WebSocket.OPEN) {
     haptic([10, 20, 10]);
 
     // Upload any pending attachments FIRST so they ride along with the injection
@@ -121,12 +138,14 @@ window.sendMessage = async function sendMessage() {
       try {
         console.log('[attach] uploading (interrupt path)', pendingFiles.length, 'file(s)');
         // M9 Vettore 6: reuse any upload-on-add ref, upload only the rest.
-        injectAttachments = await window._materializeAttachments(activeSessionId, pendingFiles);
+        injectAttachments = await window._materializeAttachments(sid, pendingFiles);
         console.log('[attach] uploaded', injectAttachments);
+        if (_invioAnnullato) { setSendingLock(false); return; }
+        if (partitoDaFuori(injectAttachments)) return;
         window.clearAttachments();
       } catch (err) {
         console.error('[attach] upload failed (interrupt path)', err);
-        showToast('Upload failed: ' + (err.message || err), 'error');
+        if (!err.annullato && !_invioAnnullato) showToast('Upload failed: ' + (err.message || err), 'error');
         setSendingLock(false);
         return;
       }
@@ -134,28 +153,8 @@ window.sendMessage = async function sendMessage() {
 
     setSendingLock(false);
 
-    // Show user message immediately
-    appendMessage('user', text, null, true, injectAttachments);
-    messageInput.value = '';
-    _safeStore('draft', function() { saveDraft(activeSessionId, ''); });
-    autoResize();
-    window.hideCommands();
-    sendBtn.classList.remove('has-text');
-
     // Capture partial response before stopping
     var partialText = streamingText || '';
-
-    // Stop Claude and wait for server confirmation before sending injection
-    var stopConfirmed = new Promise(function(resolve) {
-      window._stopResolve = resolve;
-      // Fallback timeout in case ack never arrives
-      setTimeout(resolve, 2000);
-    });
-
-    if (ws && activeSessionId) {
-      ws.send(JSON.stringify({ type: 'stop' }));
-    }
-
     var injectionText = text;
     if (partialText.length > 200) {
       injectionText = '[INTERRUPTION: You were responding and the user interjected mid-response. Your partial response so far was ' + partialText.length + ' characters long. The user said:]\n\n' + text + '\n\n[Take note of what the user said. If they asked you to stop, acknowledge and ask what to do next. If they added information, incorporate it and continue your work. If they corrected something, adjust accordingly.]';
@@ -165,15 +164,43 @@ window.sendMessage = async function sendMessage() {
       injectionText = '[INTERRUPTION: You were working when the user interjected:]\n\n' + text + '\n\n[Take note of what the user said and continue accordingly.]';
     }
 
+    // [#k44g] In attesa PRIMA di svuotare la casella: nei 2 s dello stop il messaggio non si perde.
+    var nonce = generateNonce();
+    _safeSavePending(activeSessionId, injectionText, injectAttachments, nonce);
+    window.markNonceRendered(nonce);
+
+    // Show user message immediately
+    var bollaMia = appendMessage('user', text, null, true, injectAttachments);
+    window.segnaBolla(bollaMia, nonce, false);
+    messageInput.value = '';
+    _safeStore('draft', function() { saveDraft(activeSessionId, ''); });
+    autoResize();
+    window.hideCommands();
+    sendBtn.classList.remove('has-text');
+
+    // Stop Claude and wait for server confirmation before sending injection
+    var stopConfirmed = new Promise(function(resolve) {
+      window._stopResolve = resolve;
+      // Fallback timeout in case ack never arrives
+      setTimeout(resolve, 2000);
+    });
+
+    // Gli allegati possono aver preso secondi: il socket si riguarda qui.
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stop' }));
+    else if (window._stopResolve) window._stopResolve();
+
     stopConfirmed.then(function(stopAck) {
+      if (activeSessionId !== sid) { // ha cambiato chat nell'attesa: il messaggio è già in attesa col suo nonce
+        if (stopAck && stopAck.deferred) window.cambiaPending(nonce, text);
+        _mandaDaFuori(sid, stopAck && stopAck.deferred ? text : injectionText, injectAttachments, nonce);
+        return;
+      }
       // [29/10/2026] Aiutanti in sottofondo vivi e il modello sta scrivendo: il
       // server NON ha fermato niente (fermare li ucciderebbe) e il messaggio
       // aspetta che il modello finisca, poi parte da solo. La risposta continua
       // a scorrere: niente «[Stopped]», niente «sei stato interrotto».
       if (stopAck && stopAck.deferred) {
-        var waitNonce = generateNonce();
-        _safeSavePending(activeSessionId, text, injectAttachments, waitNonce);
-        window.markNonceRendered(waitNonce);
+        window.cambiaPending(nonce, text); // niente è stato interrotto: il testo va nudo
         var ws0 = sessions.find(function(x) { return x.id === activeSessionId; });
         if (ws0) {
           if (!ws0.history) ws0.history = [];
@@ -182,26 +209,15 @@ window.sendMessage = async function sendMessage() {
           cacheHistory(activeSessionId, ws0.history);
         }
         if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'message', content: text, attachments: injectAttachments, nonce: waitNonce }));
+          ws.send(JSON.stringify({ type: 'message', content: text, attachments: injectAttachments, nonce: nonce }));
         } else {
           if (activeSessionId) connectWebSocket(activeSessionId);
-          appendMessage('system', 'Reconnecting — your message is saved and will be sent automatically.');
+          window.segnaBolla(bollaMia, nonce, true);
         }
         return;
       }
-      // Finalize old streaming element so partial response is preserved
-      if (window.streamingEl) {
-        if (partialText) {
-          window.finalizeStreamingMessage(partialText + '\n\n*[Stopped]*');
-        } else {
-          if (window.streamingEl.isConnected) try { window.streamingEl.remove(); } catch(e) {}
-          window.streamingEl = null;
-        }
-      }
+      window.chiudiBollaFermata(partialText);
       setStreamingState(false);
-      var nonce = generateNonce();
-      _safeSavePending(activeSessionId, injectionText, injectAttachments, nonce);
-      window.markNonceRendered(nonce);
       var s = sessions.find(function(s) { return s.id === activeSessionId; });
       if (s) {
         if (!s.history) s.history = [];
@@ -212,7 +228,7 @@ window.sendMessage = async function sendMessage() {
       setStreamingState(true);
       streamingText = ''; thinkingText = '';
       autoScroll = true;
-      updateStatusDot('busy');
+      segnaStatoSessione('busy');
       window.showThinkingState();
       // M9 vector 2 (DETACHED_RUNS-gated): also hold in the outbox if the server
       // is restarting, so an interjection typed at the bounce instant isn't fired
@@ -227,7 +243,7 @@ window.sendMessage = async function sendMessage() {
         // (redeliverPending) redelivers it instead of dropping it. Don't kick a manual
         // reconnect while in restart mode — the restart poll owns reconnection.
         if (activeSessionId && !_holdForRestart) connectWebSocket(activeSessionId);
-        appendMessage('system', 'Reconnecting — your message is saved and will be sent automatically.');
+        window.segnaBolla(bollaMia, nonce, true);
       }
     });
     return;
@@ -238,12 +254,14 @@ window.sendMessage = async function sendMessage() {
     try {
       console.log('[attach] uploading', pendingFiles.length, 'file(s)');
       // M9 Vettore 6: reuse any upload-on-add ref, upload only the rest.
-      attachments = await window._materializeAttachments(activeSessionId, pendingFiles);
+      attachments = await window._materializeAttachments(sid, pendingFiles);
       console.log('[attach] uploaded', attachments);
+      if (_invioAnnullato) { setSendingLock(false); return; }
+      if (partitoDaFuori(attachments)) return;
       window.clearAttachments();
     } catch (err) {
       console.error('[attach] upload failed', err);
-      showToast('Upload failed: ' + (err.message || err), 'error');
+      if (!err.annullato && !_invioAnnullato) showToast('Upload failed: ' + (err.message || err), 'error');
       setSendingLock(false);
       return;
     }
@@ -266,11 +284,12 @@ window.sendMessage = async function sendMessage() {
     cacheHistory(activeSessionId, s.history);
   }
 
-  appendMessage('user', text, null, true, attachments);
+  var bolla = appendMessage('user', text, null, true, attachments);
   messageInput.value = '';
   _safeStore('draft', function() { saveDraft(activeSessionId, ''); });
   autoResize();
   window.hideCommands();
+  sendBtn.classList.remove('has-text');
 
   // Ensure WS is open before sending. M9 vector 2 (DETACHED_RUNS-gated): if the
   // server is restarting, HOLD the (already-persisted, line ~174) message in the
@@ -280,14 +299,15 @@ window.sendMessage = async function sendMessage() {
   var _holdForRestart = !!(window.DETACHED_RUNS && typeof window.isInRestartMode === 'function' && window.isInRestartMode());
   if (!ws || ws.readyState !== WebSocket.OPEN || _holdForRestart) {
     if (activeSessionId && !_holdForRestart) connectWebSocket(activeSessionId);
-    appendMessage('system', 'Reconnecting — your message is saved and will be sent automatically.');
+    window.segnaBolla(bolla, sendNonce, true);
     return;
   }
+  window.segnaBolla(bolla, sendNonce, false);
 
   setStreamingState(true);
   streamingText = ''; thinkingText = '';
   autoScroll = true;
-  updateStatusDot('busy');
+  segnaStatoSessione('busy');
   window.showThinkingState();
 
   // Send pulse animation on the orb
@@ -298,27 +318,6 @@ window.sendMessage = async function sendMessage() {
   console.log('[attach] sending with', attachments);
   ws.send(JSON.stringify({ type: 'message', content: text, attachments: attachments, nonce: sendNonce }));
 };
-
-function processQueue() {
-  if (messageQueue.length === 0) return;
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
-    // WS not ready — retry in 500ms
-    setTimeout(processQueue, 500);
-    return;
-  }
-  const next = messageQueue.shift();
-  if (!next.content && (!next.attachments || !next.attachments.length)) return processQueue();
-  // Message is already shown in chat — just send to server
-  setStreamingState(true);
-  streamingText = ''; thinkingText = '';
-  autoScroll = true;
-  updateStatusDot('busy');
-  window.showThinkingState();
-  var _qNonce = next.nonce || generateNonce();
-  window.markNonceRendered(_qNonce);
-  ws.send(JSON.stringify({ type: 'message', content: next.content, attachments: next.attachments || [], nonce: _qNonce }));
-}
-window.processQueue = processQueue;
 
 // --- Slash Commands ---
 var _cmdActiveIndex = -1;
@@ -347,7 +346,6 @@ function highlightMatch(text, filter) {
 
 window.showCommands = function showCommands(filter) {
   var commandPicker = $('#command-picker');
-  var messageInput = $('#message-input');
   var filtered = filter
     ? commands.filter(function(c) { return c.name.toLowerCase().includes(filter.toLowerCase()); })
     : commands.slice();
@@ -450,7 +448,12 @@ function updateActiveCommand(items) {
 
 // --- File Attachments ---
 window.addFiles = function addFiles(files) {
-  for (let i = 0; i < files.length; i++) pendingFiles.push(files[i]);
+  for (let i = 0; i < files.length; i++) {
+    // [#4g5t] Troppo grande: lo dice adesso, alla scelta, non dopo minuti di carico.
+    var no = window.allegatoTroppoGrande(files[i].name, files[i].size);
+    if (no) { showToast(no, 'error'); continue; }
+    pendingFiles.push(files[i]);
+  }
   window.renderAttachments();
   // M9 Fase C · Vettore 6 (DETACHED_RUNS-gated): upload-on-add so the returned
   // ref can be persisted in the draft and survive a reload/restart. Flag OFF ⇒
@@ -463,6 +466,13 @@ function removeFile(index) {
   var removed = pendingFiles[index];
   pendingFiles.splice(index, 1);
   window.renderAttachments();
+  // [#4g5t] La × ferma il carico in corso; se un invio lo stava aspettando, l'invio si annulla
+  // (il testo resta nella casella) e l'app torna libera subito.
+  if (removed) {
+    removed._annullato = true;
+    if (removed._xhr) { try { removed._xhr.abort(); } catch (e) {} }
+  }
+  if (_sending) _invioAnnullato = true;
   // M9 Vettore 6: an already-uploaded ref that's removed from compose must be
   // unpinned server-side (the boot sweep can reclaim it) + dropped from the draft.
   if (window.DETACHED_RUNS && removed && removed._ref && removed._ref.path) {
@@ -485,6 +495,29 @@ window.clearAttachments = function clearAttachments() {
   window.renderAttachments();
   if (window.DETACHED_RUNS) _persistDraftAttachments();
 };
+
+// [24/11/2026 #x85t] Il vocale con «Send» (dictation.js) si porta via gli
+// allegati del campo: li toglie dal campo SENZA sganciarli (non sono ancora
+// nella storia) e li restituisce. rimettiAllegati li riporta nel campo se la
+// chat non c'è più.
+window.prendiAllegati = function prendiAllegati() {
+  var presi = pendingFiles.slice();
+  if (!presi.length) return presi;
+  pendingFiles = [];
+  window.renderAttachments();
+  if (window.DETACHED_RUNS) _persistDraftAttachments();
+  return presi;
+};
+window.rimettiAllegati = function rimettiAllegati(lista, sonoRif) {
+  (lista || []).forEach(function(r) {
+    if (!r) return;
+    if (!sonoRif) { pendingFiles.push(r); return; }   // le voci del campo, tali e quali
+    if (r.path) pendingFiles.push({ name: r.name, size: r.size, mime: r.mime, path: r.path, _ref: r, _uploaded: true });
+  });
+  window.renderAttachments();
+  if (window.DETACHED_RUNS) _persistDraftAttachments();
+};
+window.sganciaAllegati = _unpinDraftPaths;
 
 // M9 Fase C · Vettore 6 helpers (all no-ops / never called when DETACHED_RUNS off).
 // Persist the current compose refs into the active session's draft.
@@ -519,37 +552,32 @@ function _unpinDraftPaths(paths) {
 window._uploadPendingOnAdd = async function _uploadPendingOnAdd() {
   var sid = window.activeSessionId;
   if (!sid) return;
-  var todo = pendingFiles.filter(function(f) { return f && !f._ref && !f._uploading; });
+  var todo = pendingFiles.filter(function(f) { return f && !f._ref && !f._promessa; });
   if (!todo.length) return;
-  todo.forEach(function(f) { f._uploading = true; });
-  window.renderAttachments();
   for (var i = 0; i < todo.length; i++) {
-    var entry = todo[i];
-    try {
-      var refs = await window.uploadAttachments(sid, [entry], { draft: true });
-      entry._ref = refs[0];
-    } catch (e) {
+    try { await window.caricaVoce(sid, todo[i], true); }
+    catch (e) {
+      if (e.annullato) continue;
       console.warn('[attach] upload-on-add failed (will retry at send):', e.message || e);
+      showToast('Upload failed: ' + (e.message || e), 'error');
     }
-    entry._uploading = false;
   }
-  _persistDraftAttachments(sid);
+  if (window.activeSessionId === sid) _persistDraftAttachments(sid);
+  else {
+    // Ha cambiato chat mentre salivano: pendingFiles ora è dell'altra. I suoi si aggiungono alla sua bozza.
+    var suoi = todo.filter(function(f) { return f._ref; }).map(function(f) { return f._ref; });
+    if (suoi.length) window.saveDraftAttachments(sid, window.loadDraftAttachments(sid).concat(suoi));
+  }
   window.renderAttachments();
 };
 
-// Resolve compose entries to refs: reuse a ref uploaded-on-add, upload the rest.
-// With DETACHED_RUNS off no entry has _ref, so this uploads all entries — the
-// exact pre-Vettore-6 behaviour.
+// Resolve compose entries to refs: reuse a ref uploaded-on-add, wait for an upload
+// still going, upload the rest.
 window._materializeAttachments = async function _materializeAttachments(sid, entries) {
-  var refs = new Array(entries.length);
-  var pending = [], idx = [];
+  entries = entries.slice(); // la × può togliere voci da pendingFiles mentre si aspetta
+  var refs = [];
   for (var i = 0; i < entries.length; i++) {
-    if (entries[i] && entries[i]._ref) refs[i] = entries[i]._ref;
-    else { pending.push(entries[i]); idx.push(i); }
-  }
-  if (pending.length) {
-    var up = await window.uploadAttachments(sid, pending);
-    for (var j = 0; j < up.length; j++) refs[idx[j]] = up[j];
+    refs.push(entries[i]._ref || await window.caricaVoce(sid, entries[i], false));
   }
   return refs;
 };
@@ -591,10 +619,12 @@ window.renderAttachments = function renderAttachments() {
     var size = formatAttachmentSize(f.size);
     // M9 Vettore 6: reflect upload-on-add progress on the chip.
     var uploading = !!(f && f._uploading);
-    return '<div class="attachment-chip' + (uploading ? ' uploading' : '') + '">' +
-      '<span>' + IC.paperclip + ' ' + escapeHtml(name) +
+    var errore = !uploading && !!(f && f._errore); // rifiutato: si vede subito, non all'invio
+    return '<div class="attachment-chip' + (uploading ? ' uploading' : '') + (errore ? ' errore' : '') + '" title="' + escapeHtml(name) + '">' +
+      '<span class="chip-testo">' + IC.paperclip + ' <span class="chip-nome">' + escapeHtml(name) + '</span>' +
         (size ? ' <span class="chip-size">(' + size + ')</span>' : '') +
-        (uploading ? ' <span class="chip-status">…</span>' : '') + '</span>' +
+        (uploading ? ' <span class="chip-status">' + escapeHtml(f._stato || '…') + '</span>' : '') +
+        (errore ? ' <span class="chip-status">not uploaded</span>' : '') + '</span>' +
       '<button class="remove" data-index="' + i + '">&times;</button>' +
     '</div>';
   }).join('');
@@ -606,11 +636,9 @@ window.renderAttachments = function renderAttachments() {
   }
 };
 
-// (Lab Review auto-send removed 2026-08-20 with the Lab app.)
-
 // --- Text-to-Speech (Edge TTS via /api/tts) ---
 var ttsCurrentBtn = null;
-var ttsCurrentAudio = null;  // Active AudioBufferSourceNode (Web Audio)
+var ttsSorgenti = [];        // AudioBufferSourceNode in fila o in corso (Web Audio)
 // 29/09/2026 — la voce passa da Web Audio, NON da un <audio>. Un <audio> lungo
 // fa chiedere a Chromium il focus audio PERMANENTE: il player di musica del proprietario
 // lo perdeva per sempre, si fermava e spariva dalla tendina. Web Audio non tocca
@@ -677,10 +705,8 @@ function ttsAudioFocusAbandon() {
 
 function ttsStopCurrent() {
   ttsNonce++;
-  if (ttsCurrentAudio) {
-    try { ttsCurrentAudio.onended = null; ttsCurrentAudio.stop(); } catch(_) {}
-    ttsCurrentAudio = null;
-  }
+  ttsSorgenti.forEach(function(src) { try { src.onended = null; src.stop(); } catch(_) {} });
+  ttsSorgenti = [];
   ttsSuspend();
   if (ttsCurrentBtn) {
     ttsCurrentBtn.classList.remove('speaking');
@@ -729,7 +755,11 @@ window.ttsSpeak = function ttsSpeak(text, btn) {
   // arrivare anche dopo secondi di rete e suonano lo stesso (niente più trucco
   // del silenzio in loop per tenere "benedetto" un <audio>).
   var ctx = ttsContext();
-  if (!ctx) { ttsStopCurrent(); return; }
+  if (!ctx) {
+    ttsStopCurrent();
+    if (typeof window.showToast === 'function') window.showToast('Could not read this message aloud', 'error');
+    return;
+  }
   try { ctx.resume(); } catch (_) {}
   ttsAudioFocusRequest();
 
@@ -740,14 +770,8 @@ window.ttsSpeak = function ttsSpeak(text, btn) {
   // Split the cleaned text into small pieces on sentence boundaries and play
   // their mp3s back-to-back through the shared Web Audio context (woken inside
   // the tap above). The server caches each piece by hash, so replays are instant.
-  // CHUNK SIZE (2026-06-28, evidence-driven): was 1800. The phone beacon showed
-  // a 1800-char piece = a ~1.5MB mp3 that took ~19s to synthesize+stream over
-  // the phone→Pi→PC relay before ANY audio, and the biggest pieces 500'd under
-  // Edge-TTS load. Smaller pieces synthesize in a few seconds (first audio comes
-  // fast), are far less likely to 500, and — since each piece's PLAYBACK far
-  // outlasts the next piece's fetch — still chain gaplessly with only ONE fetch
-  // in flight at a time (see playChunk: next is prefetched only once the current
-  // one is actually playing, so there is no concurrent-synth burst).
+  // CHUNK SIZE (2026-06-28, evidence-driven): was 1800, and the biggest pieces 500'd
+  // under Edge-TTS load. One piece is asked for at a time (see leggi).
   var TTS_MAX = 700;
   var ttsChunks = [];
   (function buildChunks() {
@@ -775,94 +799,118 @@ window.ttsSpeak = function ttsSpeak(text, btn) {
     btn.classList.remove('speaking');
     btn.innerHTML = window.ICON_SPEAKER;
     ttsCurrentBtn = null;
-    ttsCurrentAudio = null;
+    ttsSorgenti = [];
     ttsSuspend();
     ttsAudioFocusAbandon();
+  }
+
+  // #k44g: fine della lettura. Un pezzo saltato, o nessun suono, si dice (prima: silenzio).
+  var ttsSuonati = 0, ttsSaltati = 0;
+  function ttsFine() {
+    if (ttsNonce !== myNonce) return;
+    ttsReset();
+    if (!ttsSaltati || typeof window.showToast !== 'function') return;
+    if (!ttsSuonati) window.showToast('Could not read this message aloud', 'error');
+    else window.showToast('Part of this message was not read aloud', 'warning');
   }
 
   if (!ttsChunks.length) { ttsReset(); return; }
   ttsBeacon('start', { chunks: ttsChunks.length, cleanLen: clean.length });
 
-  // Fetch one chunk's mp3 → Promise<AudioBuffer>. Retries on 5xx / network error.
-  function fetchChunkBlob(chunkIndex, attempt) {
-    ttsLog('fetch chunk', (chunkIndex + 1), 'of', ttsChunks.length, 'attempt', attempt);
-    ttsBeacon('fetch-start', { chunk: chunkIndex + 1, of: ttsChunks.length, len: ttsChunks[chunkIndex].length, attempt: attempt });
-    var fetchOpts = {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: ttsChunks[chunkIndex] })
-    };
-    if (window.authToken) fetchOpts.headers['Authorization'] = 'Bearer ' + window.authToken;
-    return fetch(serverBase + '/api/tts', fetchOpts).then(function(res) {
-      if (!res.ok) {
-        if (res.status >= 500 && attempt < TTS_CLIENT_RETRIES) {
-          return new Promise(function(r) { setTimeout(r, TTS_CLIENT_DELAY); })
-            .then(function() { return fetchChunkBlob(chunkIndex, attempt + 1); });
+  // [23/12/2026 #tx3d] Il suono parte mentre il pezzo sta ancora arrivando. Prima si aspettava
+  // l'mp3 intero: 4-20 s di silenzio col tasto già acceso, e il secondo tocco lo spegneva.
+  // Un mp3 non si decodifica a fette (la giunta gratta): si ridecodifica dall'inizio ciò che
+  // è arrivato e si mettono in fila solo i campioni nuovi, attaccati al campione.
+  var TTS_PRIMO = 24000;   // byte prima del primo suono: 2 s di voce (Ryan arriva a ondate)
+  var TTS_CRESCE = 1.5;    // poi si ridecodifica ogni volta che l'arrivato cresce di metà
+  var TTS_CODA = 0.1;      // s in fondo a un mp3 tronco: non ancora affidabili
+  var tocco = Date.now(), prossimo = 0;
+  function vivo() { return ttsNonce === myNonce; }
+
+  function accoda(buffer, da, a, pezzo) {
+    var n = a - da;
+    if (n <= 0) return;
+    var fetta = ctx.createBuffer(buffer.numberOfChannels, n, buffer.sampleRate);
+    for (var c = 0; c < buffer.numberOfChannels; c++) fetta.copyToChannel(buffer.getChannelData(c).subarray(da, a), c);
+    var src = ctx.createBufferSource();
+    src.buffer = fetta;
+    src.connect(ctx.destination);
+    pezzo.finito = new Promise(function(r) {
+      src.onended = function() { ttsSorgenti = ttsSorgenti.filter(function(x) { return x !== src; }); r(); };
+    });
+    if (!pezzo.avviato) {
+      pezzo.avviato = pezzo.finito;
+      ttsSuonati++;
+      // `stato`: con il contesto fermo non esce niente, anche se la fila è pronta.
+      ttsBeacon('playing', { chunk: pezzo.n, ms: Date.now() - tocco, stato: ctx.state });
+    }
+    prossimo = Math.max(prossimo, ctx.currentTime + 0.02);
+    src.start(prossimo);
+    prossimo += n / buffer.sampleRate;
+    ttsSorgenti.push(src);
+  }
+
+  async function scarica(pezzo, attempt) {
+    ttsBeacon('fetch-start', { chunk: pezzo.n, of: ttsChunks.length, len: pezzo.testo.length, attempt: attempt });
+    var headers = { 'Content-Type': 'application/json' };
+    if (window.authToken) headers['Authorization'] = 'Bearer ' + window.authToken;
+    var res = await fetch(serverBase + '/api/tts', { method: 'POST', headers: headers, body: JSON.stringify({ text: pezzo.testo }) });
+    if (!res.ok) throw new Error('server ' + res.status);
+    var lettore = res.body.getReader(), arrivati = [], tot = 0, soglia = TTS_PRIMO;
+    for (;;) {
+      var r = await lettore.read();
+      if (!vivo()) return; // il server finisce da sé e tiene la copia: il prossimo ascolto è pronto
+      if (!r.done) { arrivati.push(r.value); tot += r.value.length; if (tot < soglia) continue; }
+      var intero = new Uint8Array(tot), dove = 0;
+      arrivati.forEach(function(p) { intero.set(p, dove); dove += p.length; });
+      arrivati = [intero];
+      soglia = tot * TTS_CRESCE;
+      var buffer = await ctx.decodeAudioData(intero.slice().buffer);
+      if (!vivo()) return;
+      var fino = r.done ? buffer.length : buffer.length - Math.round(TTS_CODA * buffer.sampleRate);
+      accoda(buffer, pezzo.messi, fino, pezzo);
+      pezzo.messi = Math.max(pezzo.messi, fino); // un ritento riprende da qui, non da capo
+      if (r.done) { ttsBeacon('fetch-ok', { chunk: pezzo.n, of: ttsChunks.length, bytes: tot }); return; }
+    }
+  }
+
+  // Un pezzo alla volta: il seguente si chiede quando questo suona ed è arrivato tutto
+  // (mai due sintesi insieme). Gli eventi sono i «finito» dell'audio, non timer: a schermo
+  // spento i timer rallentano.
+  async function leggi() {
+    var ultimo = null;
+    for (var i = 0; i < ttsChunks.length; i++) {
+      var pezzo = { n: i + 1, testo: ttsChunks[i], messi: 0, avviato: null, finito: null };
+      for (var attempt = 1; ; attempt++) {
+        try { await scarica(pezzo, attempt); break; }
+        catch (err) {
+          if (!vivo()) return;
+          ttsLog('chunk failed', pezzo.n, err);
+          if (attempt >= TTS_CLIENT_RETRIES) {
+            // Un pezzo non riuscito non uccide il messaggio: si salta e si dice alla fine.
+            ttsBeacon('server-error', { chunk: pezzo.n, skip: true, msg: String((err && err.message) || err) });
+            ttsSaltati++;
+            break;
+          }
+          await new Promise(function(r) { setTimeout(r, TTS_CLIENT_DELAY); });
+          if (!vivo()) return;
         }
-        ttsBeacon('server-error', { chunk: chunkIndex + 1, status: res.status });
-        throw new Error('server ' + res.status);
       }
-      return res.arrayBuffer().then(function(buf) {
-        ttsBeacon('fetch-ok', { chunk: chunkIndex + 1, of: ttsChunks.length, bytes: buf.byteLength });
-        return ctx.decodeAudioData(buf);
-      });
-    }).catch(function(err) {
-      if (attempt < TTS_CLIENT_RETRIES) {
-        return new Promise(function(r) { setTimeout(r, TTS_CLIENT_DELAY); })
-          .then(function() { return fetchChunkBlob(chunkIndex, attempt + 1); });
-      }
-      throw err;
-    });
+      if (!vivo()) return;
+      if (pezzo.finito) ultimo = pezzo;
+      if (pezzo.avviato && i + 1 < ttsChunks.length) await pezzo.avviato;
+      if (!vivo()) return;
+    }
+    if (ultimo) await ultimo.finito;
+    ttsFine();
   }
 
-  // Prefetch cache: _blobP[i] is a Promise<AudioBuffer>, fetched at most once.
-  var _blobP = [];
-  function ensureBlob(i) {
-    if (i < 0 || i >= ttsChunks.length) return null;
-    if (!_blobP[i]) _blobP[i] = fetchChunkBlob(i, 1);
-    return _blobP[i];
-  }
-
-  function playChunk(i) {
-    if (ttsNonce !== myNonce) { ttsLog('nonce stale, aborting'); return; }
-    if (i >= ttsChunks.length) { ttsReset(); return; }
-
-    ensureBlob(i).then(function(buffer) {
-      if (ttsNonce !== myNonce) return;
-      var src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.connect(ctx.destination);
-      src.onended = function() {
-        ttsLog('chunk ended', (i + 1));
-        if (ttsNonce !== myNonce) return;
-        playChunk(i + 1);
-      };
-      ttsCurrentAudio = src;
-      src.start();
-      ttsBeacon('playing', { chunk: i + 1 });
-      ttsLog('playing chunk', (i + 1));
-      // Prefetch the NEXT chunk only now that this one is playing — at most ONE
-      // /api/tts synth in flight (no concurrent-synth burst), still gapless
-      // because playback far outlasts the next fetch.
-      ensureBlob(i + 1);
-    }).catch(function(err) {
-      if (ttsNonce !== myNonce) return;
-      // One piece failed to synthesize (e.g. an Edge-TTS 500). Don't kill the
-      // whole message — skip it and continue with the next piece.
-      ttsBeacon('server-error', { chunk: i + 1, fatal: false, skip: true, msg: String((err && err.message) || err) });
-      ttsLog('chunk fetch failed, skipping', err);
-      if (i + 1 < ttsChunks.length) playChunk(i + 1);
-      else ttsReset();
-    });
-  }
-
-  playChunk(0);
+  leggi();
 };
 
 // --- Event Listeners (attached after DOM ready) ---
 document.addEventListener('DOMContentLoaded', function() {
   const messageInput = $('#message-input');
-  const commandPicker = $('#command-picker');
   const sendBtn = $('#send-btn-new');
   const stopBtn = $('#stop-btn');
   const attachBtn = $('#attach-btn');
@@ -871,7 +919,52 @@ document.addEventListener('DOMContentLoaded', function() {
   const renameDialog = $('#rename-dialog');
   const renameInput = $('#rename-input');
   const sidebarOverlay = $('#sidebar-overlay');
-  const sessionList = $('#session-list');
+
+  // [22/12/2026 #k44g] L'avviso sta nel body: dentro #app (isolation: isolate) nessun
+  // z-index lo porta sopra la pagina del giorno, il cestino o le conferme.
+  const avviso = $('#general-toast');
+  if (avviso) document.body.appendChild(avviso);
+
+  // [22/12/2026 #k44g] La casella cresce e la chat tiene il posto. Due cause: autoResize si
+  // misura a `height: auto` (per un attimo la chat è più alta e il browser le taglia lo
+  // scorrimento), e la casella più alta copre il fondo. Prova: tests/casella-fondo.test.js.
+  const chatEl = $('#messages');
+  const misuraCasella = window.autoResize;
+  if (chatEl && typeof misuraCasella === 'function') {
+    window.autoResize = function autoResize() {
+      const su = chatEl.scrollTop;
+      messageInput.style.paddingBottom = '';
+      misuraCasella();
+      if (chatEl.scrollTop !== su) chatEl.scrollTop = su;
+      rigaIntera();
+    };
+  }
+  // Testo più lungo della casella: in cima una riga intera, mai mezza, e l'ultima tutta in vista.
+  // Sul telefono lo spazio sotto l'ultima riga basta; sul PC mancano 7 px, presi dal bordo di sotto
+  // (la casella resta alta 120).
+  function rigaIntera() {
+    const alta = messageInput.clientHeight, tutto = messageInput.scrollHeight;
+    if (tutto <= alta) return;
+    const st = getComputedStyle(messageInput);
+    const riga = parseFloat(st.lineHeight), sopra = parseFloat(st.paddingTop), sotto = parseFloat(st.paddingBottom);
+    let giu = sopra + Math.floor((tutto - alta - sopra) / riga) * riga;
+    if (giu + alta < tutto - sotto) {
+      giu += riga;
+      messageInput.style.paddingBottom = Math.ceil(sotto + giu + alta - tutto) + 'px';
+    }
+    if (giu > 0) messageInput.scrollTop = giu;
+  }
+  // La chat si accorcia (casella, allegati): chi era in fondo ci resta, chi leggeva più su non
+  // si muove. L'osservatore passa prima del disegno: nessun salto a schermo.
+  if (chatEl && window.ResizeObserver) {
+    let altaChat = chatEl.clientHeight;
+    new ResizeObserver(function() {
+      const alta = chatEl.clientHeight, persi = altaChat - alta;
+      const manca = chatEl.scrollHeight - chatEl.scrollTop - altaChat;
+      altaChat = alta;
+      if (alta && persi > 0 && manca < 60) chatEl.scrollTop += persi;
+    }).observe(chatEl);
+  }
 
   $('#menu-btn').onclick = openSidebar;
   sidebarOverlay.onclick = closeSidebar;
@@ -892,33 +985,29 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   }, { passive: true });
 
-  // Sidebar header removed — new session via team launcher (all-teams-btn).
-  // Grid view removed — list view is the only mode. Clean up any legacy flag.
-  try { localStorage.removeItem('151-terminal-grid'); } catch(e) {}
-  if (sessionList) sessionList.classList.remove('grid-view');
-
-  // ROUND CHAT bug 4 instrumentation (2026-08-16): today's 3 no-op stop taps
-  // left ZERO trace — the 15/8 send/tap probe lived only uncommitted in core.js
-  // and was wiped by this morning's rewrite (353a19a). Minimal targeted beacons,
-  // auto-expire 2026-09-15, never touch the input path.
-  var _STOP_PROBE_UNTIL = 1789430400000; // 2026-09-15T00:00Z
-  function _stopProbe(tag, data) {
-    try {
-      if (Date.now() < _STOP_PROBE_UNTIL && typeof window.syncBeacon === 'function') window.syncBeacon(tag, data);
-    } catch (e) {}
-  }
+  // [22/12/2026 #k44g] Lo stop in corso: UN timer solo, legato alla sua chat. Lo chiude chi
+  // arriva prima: il timer (bolla chiusa + testo di servizio a Claude) o un messaggio del proprietario
+  // (bolla chiusa e basta: Claude risponde a lui). Prova: tests/chat-verita.test.js.
+  var _stopInCorso = null;
+  window.chiudiStopInCorso = function chiudiStopInCorso() {
+    var st = _stopInCorso;
+    if (!st) return false;
+    clearTimeout(st.timer);
+    _stopInCorso = null;
+    if (st.sid !== activeSessionId) return false; // ha cambiato chat: là lo stop è già partito
+    window.chiudiBollaFermata(st.parziale);
+    setStreamingState(false);
+    return true;
+  };
 
   stopBtn.onclick = function() {
+    if (_stopInCorso && _stopInCorso.sid === activeSessionId) return; // secondo tocco: lo stop è già partito
     haptic(25);
     // Bug 4 FIX: the old handler fired ws.send with NO readyState check — on a
     // CONNECTING/CLOSED socket (screen-off socket death, deploy-restart gap)
     // send() THROWS, the whole handler dies silently and the tap does exactly
     // nothing, with no feedback. Now: truth first, feedback always.
     var _wsOpen = !!(ws && ws.readyState === WebSocket.OPEN);
-    _stopProbe('STOP-TAP', {
-      sid: activeSessionId || null, wsOpen: _wsOpen ? 1 : 0,
-      streaming: window.streaming ? 1 : 0
-    });
     if (!activeSessionId) return;
     if (!_wsOpen) {
       if (typeof showToast === 'function') showToast('Connection lost — reconnecting, tap Stop again in a moment', 'error');
@@ -934,7 +1023,6 @@ document.addEventListener('DOMContentLoaded', function() {
         window._stopAckPending = null;
         stopBtn.style.opacity = '';
         if (typeof showToast === 'function') showToast('Stop not confirmed by the server', 'error');
-        _stopProbe('STOP-NOACK', { sid: activeSessionId || null });
       }
     }, 2500);
     if (ws && activeSessionId) {
@@ -947,33 +1035,23 @@ document.addEventListener('DOMContentLoaded', function() {
         if (window._stopAckTimer) { clearTimeout(window._stopAckTimer); window._stopAckTimer = null; }
         stopBtn.style.opacity = '';
         if (typeof showToast === 'function') showToast('Stop not sent (unstable connection) — try again', 'error');
-        _stopProbe('STOP-SEND-FAIL', { sid: activeSessionId || null, err: (e && e.message) || '' });
         return;
       }
-      var partialBeforeStop = window.streamingText || '';
-      setTimeout(function() {
-        // Finalize old streaming element so partial response is preserved
-        if (window.streamingEl) {
-          if (partialBeforeStop) {
-            window.finalizeStreamingMessage(partialBeforeStop + '\n\n*[Stopped]*');
-          } else {
-            if (window.streamingEl.isConnected) try { window.streamingEl.remove(); } catch(e) {}
-            window.streamingEl = null;
-          }
-        }
-        setStreamingState(false);
+      if (_stopInCorso) clearTimeout(_stopInCorso.timer);
+      _stopInCorso = { sid: activeSessionId, parziale: window.streamingText || '', timer: setTimeout(function() {
+        if (!window.chiudiStopInCorso()) return;
         var followUp = '[The user manually stopped your response. Acknowledge briefly that you were interrupted and ask what they need — keep it to one short sentence.]';
         var nonce = generateNonce();
         window.markNonceRendered(nonce);
         setStreamingState(true);
         streamingText = ''; thinkingText = '';
         autoScroll = true;
-        updateStatusDot('busy');
+        segnaStatoSessione('busy');
         window.showThinkingState();
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'message', content: followUp, attachments: [], nonce: nonce }));
         }
-      }, 800);
+      }, 800) };
     }
   };
 
@@ -1170,10 +1248,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // every resume.
   var root = document.documentElement;
 
-  // [2026-10-01] Il tracciante TYPING-TRACE (6413ed8) che ha trovato la causa
-  // del tremolio è stato tolto: cura confermata dal proprietario, era codice da buttare.
-
-  // [2026-09-30] CURA DEL TREMOLIO (misurata col tracciante TYPING-TRACE su un telefono vero, 30/09 — tolto il 01/10).
+  // [2026-09-30] CURA DEL TREMOLIO (misurata col tracciante TYPING-TRACE sul S24, 30/09 — tolto il 01/10).
   // Quello che il tracciante ha visto, sul telefono vero:
   //  (1) con la tastiera aperta la WebView NON si rimpicciolisce più
   //      (innerHeight resta 832: targetSdk 36 = edge-to-edge, adjustResize
@@ -1197,16 +1272,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.body.classList.toggle('keyboard-open', v > 0);
     // Snap composer/messages into view when keyboard appears mid-resume
     if (v > 0) {
-      // If the field being typed into is the Cloud tree-wide search box (top of
-      // the sidebar), do NOT yank the chat composer into view — that pushed the
-      // search input off the top of the screen so you couldn't see what you
-      // typed. Just keep the page pinned to the top so the search box stays put.
       var ae = document.activeElement;
-      if (ae && ae.id === 'files-search-input') {
-        window.scrollTo(0, 0);
-        try { ae.scrollIntoView({ block: 'center', behavior: 'instant' }); } catch(e) {}
-        return;
-      }
       // Super-Agent inline compose (sidebar card textarea, Round 3 2026-08-16):
       // do NOT yank the chat composer into view — that shoved the whole screen
       // up and parked the compose Send button at the top, unreachable. The
@@ -1246,7 +1312,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // #app diventa fixed, alto QUANTO il visualViewport e posato DOVE sta
   // (offsetTop). Qualunque panoramica faccia il browser, la cornice riempie
   // esattamente lo schermo sopra la tastiera: barra in cima, compositore
-  // appoggiato alla tastiera, messaggi in mezzo. CSS: body.vv-shell in main.css.
+  // appoggiato alla tastiera, messaggi in mezzo. CSS: body.vv-shell in css/base.css.
   // Capacitor in modalità URL remoto può arrivare DOPO il caricamento di questo
   // file: si ricontrolla a ogni misura, e l'accensione è una volta sola.
   var SHELL = false;
@@ -1353,6 +1419,37 @@ document.addEventListener('DOMContentLoaded', function() {
     } catch(e) {}
   }
 
+  // [22/12/2026 #k44g] Esc chiude la cosa aperta più in alto; ferma Claude solo quando non c'è niente
+  // da chiudere. Si guarda PRIMA che il tasto giri (cattura): rinomina e consumi si chiudono da sé, e
+  // un attimo dopo sembrava non esserci niente. Conferme e pagina del giorno il tasto se lo tengono già.
+  // Prova: tests/esc-chiude.test.js.
+  function chiusuraDaEsc() {
+    const el = function(id) { return document.getElementById(id); };
+    const mostrata = function(id) { const x = el(id); return !!x && x.classList.contains('show'); };
+    const tocca = function(x) { return function() { x.click(); }; };
+    let x = document.querySelector('#sudo-casella .sudo-no');
+    if (x) return tocca(x);
+    if (mostrata('restart-changelog')) return tocca(el('restart-changelog'));
+    x = document.querySelector('#report-modal .report-close');
+    if (x) return tocca(x);
+    if (mostrata('trash-dialog')) return el('trash-viewer').hidden ? window.closeTrash : tocca(el('trash-viewer-back'));
+    if (mostrata('rename-dialog')) return window.closeRenameDialog;
+    if (mostrata('link-dialog')) return tocca(el('link-cancel'));
+    if (el('model-pick-popup') || el('cc-usage-popup')) return tocca(document.body);
+    if (mostrata('command-picker')) return window.hideCommands;
+    // Chi scrive altrove (casella di lancio, password del disco): il tasto lascia il campo e basta.
+    x = document.activeElement;
+    if (x && x !== messageInput && x.matches('input, textarea, [contenteditable="true"]')) return function() { x.blur(); };
+    const app = el('apps-panel');
+    if (app.classList.contains('open') && !window.matchMedia('(min-width: 1200px)').matches) return window.closeAppsPanel;
+    if (sidebar.classList.contains('open') && getComputedStyle(sidebar).position === 'fixed') return closeSidebar;
+    return null;
+  }
+  let _daChiudere = null;
+  window.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') _daChiudere = chiusuraDaEsc();
+  }, true);
+
   // Global keyboard shortcuts
   document.addEventListener('keydown', function(e) {
     // Ctrl+K or Cmd+K — focus input
@@ -1363,6 +1460,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     // Escape — stop generation if streaming, or blur input
     if (e.key === 'Escape') {
+      if (e.defaultPrevented) return; // già servito da chi l'ha preso
+      if (_daChiudere) { e.preventDefault(); _daChiudere(); return; }
+      if (e.repeat) return; // tasto tenuto giù: ha già chiuso qualcosa
       if (window.streaming) {
         e.preventDefault();
         var stopBtn = document.getElementById('stop-btn');

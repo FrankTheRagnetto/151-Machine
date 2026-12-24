@@ -110,7 +110,9 @@ check(
 );
 
 // ── arm primitive self-deletes on fire (the marker can never linger) ──────────
-const index = stripComments(read('index.js'));
+// index.js + i moduli rotte-*.js (#98fa): i commenti si tolgono file per file, come li legge Node
+// (un «video/*» dentro un // di index.js non deve chiudersi in un altro file).
+const index = require('./fixtures/server-testo').fileServer().map((f) => stripComments(read(path.basename(f)))).join('\n');
 check(
   'boot loop self-deletes the armed marker the moment it fires',
   /clearArmedVerify\s*\(/.test(index),

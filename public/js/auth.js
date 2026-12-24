@@ -1,6 +1,6 @@
 /* The 151 Machine — Auth: login, server config */
 
-// [12/11/2026] Impronta tolta «once and for all». Si entra con la sola
+// [12/11/2026] Impronta tolta «once and for all» (il proprietario). Si entra con la sola
 // parola d'accesso, poi l'app resta aperta come nel browser del PC: niente
 // blocco all'avvio né al ritorno dallo sfondo (era public/js/biometric.js),
 // niente tasto dell'impronta, niente offerta «Set Up Fingerprint», niente
@@ -8,7 +8,7 @@
 // restano nell'APK finché non se ne fa una nuova: nessuno li chiama più.
 // Prova: tests/senza-impronta.test.js.
 
-// [12/11/2026] Niente più parola d'accesso. La Machine risponde
+// [12/11/2026] Niente più parola d'accesso (il proprietario, #56p7). La Machine risponde
 // solo al PC e al Tailscale del proprietario (muro in server/solo-tailnet.js); a chi
 // passa il muro POST /api/login dà il gettone senza chiedere niente. Il client
 // lo prende da solo all'avvio e quando un 401 lo butta: la pagina d'accesso
@@ -25,10 +25,15 @@ function doLogin() {
   if (_gettoneInCorso) return _gettoneInCorso;
   _accessoMessaggio('Connecting…');
   _gettoneInCorso = (async function() {
+    // [22/12/2026 #k44g] PC spento o rete a metà: la richiesta restava appesa, «Connecting…» per sempre
+    // e Retry muto (ridava la stessa attesa).
+    var stop = new AbortController();
+    var tempo = setTimeout(function() { stop.abort(); }, 10000);
     try {
       var res = await fetch(getServerUrl() + '/api/login', {
         method: 'POST',
         cache: 'no-store',
+        signal: stop.signal,
         headers: { 'Content-Type': 'application/json' },
         body: '{}'
       });
@@ -52,6 +57,7 @@ function doLogin() {
     } catch (e) {
       _accessoMessaggio('PC not reachable');
     } finally {
+      clearTimeout(tempo);
       _gettoneInCorso = null;
     }
     return false;
@@ -137,11 +143,11 @@ document.getElementById('server-save-btn').onclick = function() {
   }
   // Reconnect if already logged in.
   // [2026-09-10] `&& activeSessionId`: era l'UNICA chiamata a connectWebSocket
-  // senza controllo del nullo (tutte le altre — ws.js:179/1562/1646, input.js:934
-  // — sono già dentro una guardia). Finché una sessione esisteva sempre non si
+  // senza controllo del nullo (tutte le altre, in ws.js e input.js, sono già
+  // dentro una guardia). Finché una sessione esisteva sempre non si
   // vedeva; ora che zero è uno stato legittimo, salvare l'indirizzo del server
   // stando sul vuoto mandava `join` con sessionId null, e il server ci muore
-  // sopra: ws-handler.js:125 fa currentSessionId.slice(0, 8). Niente sessione,
+  // sopra: il join in server/ws-handler.js fa currentSessionId.slice(0, 8). Niente sessione,
   // niente join — il socket lo apre da sé la prossima switchSession().
   if (window.authToken && ws && activeSessionId) { connectWebSocket(activeSessionId); }
 };

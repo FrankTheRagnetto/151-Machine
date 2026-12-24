@@ -28,4 +28,5 @@ sed -i -E "s/(versionCode\s+)[0-9]+/\1${NEW_CODE}/" "$GRADLE"
 sed -i -E "s/(versionName\s+\")[^\"]+(\")/\1${NEW_NAME}\2/" "$GRADLE"
 
 echo "[OK] version bumped: code ${CUR_CODE} -> ${NEW_CODE}, name ${CUR_NAME} -> ${NEW_NAME}"
-echo "     Next: build the APK, then give the owner the link (~/Backups/apps/151-machine-apk/)"
+CHI=$(node "$REPO/server/proprietario.js" '{testo}' 2>/dev/null) || CHI=
+echo "     Next: build the APK, then give ${CHI:-the user} the link (~/Backups/apps/151-machine-apk/)"

@@ -1,5 +1,5 @@
 'use strict';
-// Gate for FIX 1: the /api/setup loopback lock.
+// Gate for Council 56 FIX 1: the /api/setup loopback lock.
 // Before, `isLocal` treated the ENTIRE tailnet (100.x) as local-trusted, so any
 // tailnet device could create the first owner password WITHOUT the pairing key.
 // This test pins the contract on the REAL predicate (server/setup-auth.js — the
@@ -27,7 +27,7 @@ test('isLoopback: true only for real loopback, false for tailnet/LAN', () => {
   // The bug: tailnet 100.x must NOT be treated as loopback.
   assert.equal(isLoopback('100.64.0.5'), false);
   assert.equal(isLoopback('::ffff:100.64.0.5'), false);
-  assert.equal(isLoopback('192.168.1.20'), false);
+  assert.equal(isLoopback('192.168.0.20'), false);
   assert.equal(isLoopback(''), false);
 });
 

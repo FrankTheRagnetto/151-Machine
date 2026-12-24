@@ -1,5 +1,5 @@
-// «!comando» nella chat: il PC lo esegue, l'uscita compare
-// come messaggio «PC», Claude risponde da solo subito dopo (,
+// «!comando» nella chat (il proprietario 07/11/2026): il PC lo esegue, l'uscita compare
+// come messaggio «PC», Claude risponde da solo subito dopo (il proprietario 08/11/2026,
 // scelta A; se è occupato la vede al turno dopo). Sostituisce il plugin
 // Terminal (tolto lo stesso giorno): le sue prove del motore sono qui.
 //   A. il motore: uscita+stderr, codice, timeout che ferma tutto, taglio a 200 KB
@@ -12,9 +12,11 @@
 //   E. i fili: ws-handler intercetta PRIMA della coda/stop; input.js non ferma
 //      Claude; ws.js disegna; chat.js scrive «PC»; Terminal fuori dal pannello
 'use strict';
+process.env.PROPRIETARIO_FILE = require('path').join(__dirname, 'proprietario-di-prova.json'); // il nome viene dal file, mai dal codice: qui «Ada»
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { testoSessionManager } = require('./fixtures/session-manager-testo'); // #98fa: session-manager e le sue parti
 const os = require('os');
 const cc = require('../server/comando-chat');
 
@@ -99,10 +101,10 @@ async function t(nome, fn) {
       run: async () => ({ code: 2, out: 'a'.repeat(20000) + 'FINE', ms: 5 }) });
     await chat.esegui({ ws: f.ws, sessionId: 'sess-1', testo: '!make' });
     const p = cc.prendiPerClaude(f.s);
-    assert.ok(/The user ran this command themselves/.test(p) && /\$ make/.test(p) && /exit 2/.test(p) && /FINE/.test(p));
+    assert.ok(/^\[Ada ran this command herself/.test(p) && /\$ make/.test(p) && /exit 2/.test(p) && /FINE/.test(p));
     assert.ok(p.length < 8500, 'tagliato per Claude');
     assert.strictEqual(cc.prendiPerClaude(f.s), '', 'una volta sola');
-    const sm = leggi('server/session-manager.js');
+    const sm = testoSessionManager();
     const iAll = sm.indexOf('prompt = `${header}\\n\\n${text}`;'), iCmd = sm.indexOf('prendiPerClaude(session)');
     assert.ok(iAll > 0 && iCmd > iAll, 'in testa DOPO gli allegati (che riscrivono il prompt)');
   });
@@ -116,20 +118,20 @@ async function t(nome, fn) {
 
   await t('E i fili: server, client, pannello', () => {
     const wsh = leggi('server/ws-handler.js');
-    // Dal 10/11 coda e stop di Claude stanno in consegnaMessaggio, che
+    // Dal 10/11 (#q8fs) coda e stop di Claude stanno in consegnaMessaggio, che
     // handleMessage chiama: il comando va intercettato PRIMA di quella chiamata.
     const iHm = wsh.indexOf('function handleMessage(');
     const iCmd = wsh.indexOf('eComando(msg.content)', iHm), iCons = wsh.indexOf('consegnaMessaggio(currentSessionId', iHm);
     const corpoCons = wsh.slice(wsh.indexOf('function consegnaMessaggio('), iHm);
     assert.ok(iHm > 0 && iCmd > iHm && iCons > iCmd, 'il comando passa PRIMA della coda e dello stop di Claude');
-    assert.ok(/queueWaitingMessage\(/.test(corpoCons) && /stopMessage\(/.test(corpoCons), 'coda e stop vivono nella consegna');
+    assert.ok(/queueWaitingMessage\(/.test(corpoCons) && /(stopMessage|fermaEChiudi)\(/.test(corpoCons) && /function fermaEChiudi\([^]*?manager\.stopMessage\(/.test(wsh), 'coda e stop vivono nella consegna');
     const inp = leggi('public/js/input.js');
-    const iBr = inp.indexOf("/^!\\s*\\S/.test(text)"), iStr = inp.indexOf('if (streaming) {');
-    assert.ok(iBr > 0 && iBr < iStr, 'un «!» non interrompe Claude mentre lavora');
+    const iBr = inp.indexOf("/^!\\s*\\S/.test(text)"), iStr = inp.indexOf('if (streaming && ws');
+    assert.ok(iBr > 0 && iBr < iStr && iBr < inp.indexOf('window.chiudiStopInCorso();'), 'un «!» non interrompe Claude mentre lavora');
     const br = inp.slice(iBr, inp.indexOf('return;\n  }', iBr));
     assert.ok(!/showThinkingState|setStreamingState/.test(br), 'niente «thinking» per un comando');
-    assert.ok(/comando_via[\s\S]{0,40}comando_esito/.test(leggi('public/js/ws.js')));
-    assert.ok(/role === 'comando' \? 'PC'/.test(leggi('public/js/chat.js')));
+    assert.ok(/comando_via[\s\S]{0,40}comando_esito/.test(require('./fixtures/sorgenti').wsConRami() /* #98fa: ws.js e i suoi rami */));
+    assert.ok(/role === 'comando'\) return '<span class="msg-role">PC<\/span>'/.test(leggi('public/js/chat.js')));
     assert.ok(!/pluginId: 'terminal'/.test(leggi('public/js/ui.js')), 'Terminal fuori dal pannello');
     assert.ok(!fs.existsSync(path.join(ROOT, 'plugins/terminal')), 'plugin Terminal tolto');
     assert.ok(/SUDO_TELEFONO:-}" = "1"/.test(leggi('tools/sudo-telefono/sudo')), 'il guscio di sudo riconosce i comandi della chat');
@@ -145,7 +147,7 @@ async function t(nome, fn) {
     assert.strictEqual(sveglie.length, 1);
     assert.strictEqual(sveglie[0].sid, 'sess-1');
     assert.strictEqual(sveglie[0].testo, cc.RISVEGLIO);
-    assert.ok(/Reply to them now/.test(cc.RISVEGLIO));
+    assert.ok(/^Ada just ran the command above herself/.test(cc.RISVEGLIO) && /Reply to her now/.test(cc.RISVEGLIO));
     assert.ok(sveglie[0].dopo.includes('comando_esito'), 'Claude parte DOPO che l\'esito è in chat');
     assert.ok(cc.prendiPerClaude(f.s).length > 0, 'l\'uscita è pronta per il prompt di Claude');
   });
@@ -173,17 +175,17 @@ async function t(nome, fn) {
   });
 
   await t('F4 il telefono aperto mostra subito il «sta pensando» quando Claude parte da solo', () => {
-    const wsj = leggi('public/js/ws.js');
+    const wsj = require('./fixtures/sorgenti').wsConRami() /* #98fa: ws.js e i suoi rami */;
     const iH = wsj.indexOf("msg.type === 'session_status_changed'");
     const corpo = wsj.slice(iH, wsj.indexOf("msg.type === 'session_read'", iH));
     const iIf = corpo.indexOf("msg.status === 'busy' && msg.sessionId === window.activeSessionId && !window.streaming");
     assert.ok(iH > 0 && iIf > 0, 'busy per la chat aperta, solo se non sta già scorrendo');
     const ramo = corpo.slice(iIf, corpo.indexOf('}', iIf));
     assert.ok(/setStreamingState\(true\)/.test(ramo) && /showThinkingState\(\)/.test(ramo), 'tasto rosso + bolla «sta pensando»');
-    assert.ok(/skipUserAppend[\s\S]{0,400}«!comando» auto-reply/.test(leggi('server/session-manager.js')), 'il commento di skipUserAppend dice il vero');
+    assert.ok(/skipUserAppend[\s\S]{0,400}«!comando» auto-reply/.test(testoSessionManager()), 'il commento di skipUserAppend dice il vero');
   });
 
-  // [08/11/2026] : comando-chat scriveva lastActivity = Date.now() (un
+  // [08/11/2026] #k4vq: comando-chat scriveva lastActivity = Date.now() (un
   // numero) e _serializeAll chiama .toISOString(): ogni saveSync falliva
   // («Sync save error: s.lastActivity?.toISOString is not a function»,
   // pm2-error.log 12:06:19 e 12:56:00) e sessions.json restava senza il comando

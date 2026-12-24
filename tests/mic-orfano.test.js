@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// [10/11/2026 ] Su un telefono vero la Machine compariva fra le «app attive» in
+// [10/11/2026 #vp88] Sul S24 la Machine compariva fra le «app attive» in
 // sottofondo. L'unico servizio in primo piano è MicService (microfono), acceso
 // da dictation.js al tap e spento a fine presa. Se la pagina si ricarica a metà
 // presa (ritorno dalla copia offline, hash nuovo dopo una consegna, errore),

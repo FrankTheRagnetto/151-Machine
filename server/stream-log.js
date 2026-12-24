@@ -20,7 +20,7 @@
  *    clears the EVENT buffer at each new turn but leaves the seq counter running,
  *    so a stale previous-turn `done` can never bleed into a new turn's replay
  *    while the seq math (lastSeq vs minSeq) stays valid.
- *  - Ring-trimmed by count + age like the other out-of-repo stores. If a client's
+ *  - Ring-trimmed by count (whole idle sessions age out; #sy7c 26/11: never by age inside a running turn). If a client's
  *    lastSeq predates the retained window (a gap), replaySince() reports {ok:false}
  *    so the caller falls back to the full tail snapshot (buildResumePayload) — no
  *    silent partial replay.
@@ -177,8 +177,15 @@ function loadFromDisk() {
 
 // Event types that constitute the live assistant turn stream. Everything else
 // sent via sendToSession is a control frame and is deliberately not replayed.
+// [26/11/2026 #sy7c] `redo` (risposta rifatta dal controllo delle regole) è un
+// pezzo del turno come i delta: fuori dal registro, chi ripeteva il turno
+// (telefono tornato, chat riaperta) incollava la versione scartata alla buona
+// e non vedeva mai la riga «Reply redone»; il PC dal vivo sì → due schermi diversi.
+// [01/12/2026 #mw01] `fold_split`: il messaggio del proprietario è entrato nel turno e il
+// già scritto è diventato una risposta chiusa sopra di lui. È il primo pezzo del
+// registro dopo la piega (stream-handler.js azzera prima i pezzi di prima).
 const LOGGABLE = new Set([
-  'delta', 'thinking', 'thinking_start',
+  'delta', 'thinking', 'thinking_start', 'redo', 'fold_split',
   'tool_start', 'tool_use', 'tool_progress', 'tool_done',
   'status', 'done', 'error', 'model_info',
 ]);
@@ -198,11 +205,14 @@ function _get(sid) {
   return l;
 }
 
+// [26/11/2026 #sy7c] Solo per numero, non più per età. Gli eventi qui sono
+// TUTTI del turno in corso (startTurn li azzera): tagliare quelli più vecchi di
+// 15 minuti a turno ancora aperto rendeva impossibile ripetere un turno lungo
+// (quasi tutti quelli del proprietario) a chi torna nella chat → ripiego sulla
+// fotografia (testo sì, schede dei passi no) e due schermi diversi. Le sessioni
+// ferme da più di MAX_AGE_MS si buttano intere in _pruneSessions/loadFromDisk.
 function _trim(l) {
-  const cutoff = Date.now() - MAX_AGE_MS;
-  while (l.events.length && (l.events.length > MAX_EVENTS || l.events[0].t < cutoff)) {
-    l.events.shift();
-  }
+  while (l.events.length > MAX_EVENTS) l.events.shift();
 }
 
 // Drop whole sessions we haven't touched in a long time, and cap the session
@@ -256,6 +266,26 @@ function record(sid, data) {
   _persist(sid, terminal);
 }
 
+// #ggs8: la foto del turno (sdk-custode.js) dice a che punto era il registro. Il file su
+// disco va scritto prima di lei: non può essere più indietro.
+function fotografa(sid) {
+  const { seq, epoch } = _get(sid);
+  _persist(sid, true);
+  return { seq, epoch };
+}
+
+// Il web nuovo rifà le righe del CLI dopo la foto: il contatore torna lì, così escono con gli
+// stessi numeri e uno schermo scarta quelle che ha già. Registro perso (età, tetto): resta
+// il numero, e chi chiede il pezzo che manca riceve la fotografia intera (replaySince).
+function riapri(sid, { seq, epoch }) {
+  const l = _get(sid);
+  l.events = l.epoch === epoch ? l.events.filter((e) => e.seq <= seq) : [];
+  l.seq = seq;
+  l.epoch = epoch;
+  l.updatedAt = Date.now();
+  _persist(sid, true);
+}
+
 function currentSeq(sid) {
   const l = logs.get(sid);
   return l ? l.seq : 0;
@@ -301,4 +331,4 @@ function clear(sid) {
   _unpersist(sid);
 }
 
-module.exports = { startTurn, record, currentSeq, currentEpoch, replaySince, clear, loadFromDisk, LOGGABLE };
+module.exports = { startTurn, fotografa, riapri, record, currentSeq, currentEpoch, replaySince, clear, loadFromDisk, LOGGABLE };

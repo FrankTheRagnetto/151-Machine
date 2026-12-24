@@ -1,6 +1,6 @@
 'use strict';
 // =============================================================================
-// server/trascritti.js — l'archivio dei trascritti COMPLETI.
+// server/trascritti.js — l'archivio dei trascritti COMPLETI (#82cw, il proprietario 02/11).
 //
 // Perché esiste: Claude Code cancella da solo ogni trascritto vero
 // (~/.claude/projects/<cartella>/<id>.jsonl, con ogni passo, comando ed esito)
@@ -33,12 +33,14 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
+const proprietario = require('./proprietario');
 const { spawn } = require('child_process');
 
-// L'archivio NON sta in ~/.151machine: quella cartella finisce nel backup
-// notturno (tools/backup-state.sh), e i trascritti contengono dati sensibili
-// nelle uscite dei comandi (controllo /hack del 03/11). Resta fuori da ogni
-// backup finché il proprietario non decide come proteggerlo.
+// L'archivio NON sta in ~/.151machine: quella cartella va ogni notte sulla Box
+// IN CHIARO (tools/backup-state.sh), e i trascritti contengono password vere
+// nelle uscite dei comandi (controllo /hack del 03/11: chiave di firma, Mollie
+// Live, database della scuola…). Fuori da ogni copia in chiaro finché il proprietario non decide
+// come mandarla fuori casa chiusa a chiave.
 function percorsiDiBase(home = os.homedir()) {
   return {
     sorgente: path.join(home, '.claude', 'projects'),
@@ -161,7 +163,7 @@ function copiaLeggera(righeJsonl, id) {
     if (!m) continue;
     if (v.type === 'user' && m.role === 'user') {
       const t = testoDi(m.content);
-      if (t.trim()) { L.push('', '[USER]', t); }
+      if (t.trim()) { L.push('', '[' + proprietario.etichetta + ']', t); }
     } else if (v.type === 'assistant') {
       const t = testoDi(m.content);
       if (t.trim()) { L.push('', '[CLAUDE]', t); }

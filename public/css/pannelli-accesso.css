@@ -1,0 +1,507 @@
+    /* --- Lab Panel --- */
+    #apps-btn {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 17px;
+      cursor: pointer;
+      padding: 10px;
+      min-width: 44px;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      opacity: 0.7;
+      transition: all 0.2s ease;
+      -webkit-tap-highlight-color: transparent;
+      flex-shrink: 0;
+    }
+    #apps-btn:active {
+      opacity: 1;
+      background: var(--surface2);
+    }
+    #apps-btn.panel-open {
+      opacity: 1;
+      color: var(--accent);
+    }
+    /* --- Apps Panel (right sidebar) --- */
+    #apps-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 2, 12, 0.45);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      z-index: 850;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    #apps-overlay.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    #apps-panel {
+      position: fixed;
+      top: 0; right: 0; bottom: 0;
+      /* #ca07 (il proprietario 07/12 notte): stessa presa della barra sinistra (280). */
+      width: 280px;
+      max-width: 85vw;
+      background: rgba(8, 6, 22, 0.92);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border-left: 1px solid rgba(var(--border-rgb), 0.1);
+      transform: translateX(100%);
+      transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+      z-index: 851;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #apps-panel.open { transform: translateX(0); }
+    /* #68a2 (il proprietario 06/12, la Machine sul PC): finestra larga = le due barre
+       aperte insieme, larghe uguali, e la chat riempie lo spazio fra loro
+       (prima: colonna fissa a 800px e fasce vuote ai lati). La barra destra
+       resta fixed dentro #main (nessun elemento spostato nell'HTML): #main le
+       lascia il posto col margine. Sotto 1200px niente cambia: telefono e
+       finestre strette aprono le barre come prima (icone e scorrimento).
+       ui.js (pinAppsPanel) la tiene piena e ignora le chiusure a finestra larga. */
+    @media (min-width: 1200px) {
+      /* 06/12 sera (il proprietario, foto): barre più strette, più respiro alla chat;
+         la riga sotto il titolo della chat allineata a quella delle barre. */
+      #app { --side-w: 272px; }
+      #header { min-height: calc(64px + var(--top-inset)); }
+      #sidebar { width: var(--side-w); }
+      #apps-panel { width: var(--side-w); max-width: none; transform: none; transition: none; }
+      #apps-overlay { display: none !important; }
+      #apps-btn, #apps-close { display: none; }
+      #main { margin-right: var(--side-w); }
+      #messages { padding-left: var(--space-5); padding-right: var(--space-5); }
+    }
+    /* #apps-header: box, line and title come from .panel-header /
+       .panel-title (2026-10-16), shared with the Sessions heading. The title
+       takes the middle (flex:1): arrow on the left, X on the right. With the
+       back arrow showing, the arrow itself is the left margin. */
+    #apps-header:has(#apps-back:not([hidden])) { padding-left: var(--space-2); }
+    /* Gemella della X, specchiata a sinistra (round 8). */
+    #apps-back {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 20px;
+      cursor: pointer;
+      padding: 4px 8px;
+      margin-right: 4px;
+      border-radius: 6px;
+      transition: all 0.15s;
+      flex-shrink: 0;
+      line-height: 1;
+    }
+    #apps-back:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+    #apps-close {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 22px;
+      cursor: pointer;
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: all 0.15s;
+    }
+    #apps-close:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+    /* Fixed action tiles — square, 2×2 grid, deliberately distinct from the
+       app cards below (rows). Backup / Obsidian / Pulizia / Update. */
+    #apps-actions {
+      padding: 12px 12px 0;
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    #apps-actions:empty { display: none; }
+    #apps-list {
+      padding: 12px;
+      /* #ca07 (designer 07/12): col calendario in fondo la lista supera lo
+         schermo del telefono (~810px su 780): deve poter scorrere. */
+      flex-shrink: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    /* Grouped app rows — no text headers; grouping reads from colour + spacing.
+       Each group is a stack of native .apps-card rows; groups separated by a gap,
+       the System group pushed to the bottom, quieter and hairline-divided. */
+    .apps-group { display: flex; flex-direction: column; gap: 6px; }
+    /* One hairline BETWEEN each group (mine|school, school|system) — not before
+       the first and not trailing at the very bottom. */
+    .apps-group + .apps-group { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.07); }
+
+    /* System = grey. */
+    .apps-group-system .apps-card { background: rgba(255,255,255,0.025); border-color: rgba(255,255,255,0.05); padding: 9px 12px; }
+    .apps-group-system .apps-card:hover { background: rgba(255,255,255,0.05); }
+    .apps-group-system .apps-card-icon { color: #9a9ab0; }
+    .apps-group-system .apps-card-name { color: #c8c8d6; }
+    .apps-group-system .apps-card-desc { color: #8a8aa0; }   /* 12/10: #6d6d82 = 3,9:1 */
+
+    /* Report modal for the mechanical utilities (update / cleanup / obsidian). */
+    #report-modal { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: flex-end; justify-content: center; }
+    #report-modal .report-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(2px); }
+    #report-modal .report-sheet { position: relative; width: 100%; max-width: 640px; max-height: 82vh; display: flex; flex-direction: column;
+      background: #0d0a24; border: 1px solid rgba(var(--accent-bright-rgb),0.18); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 40px rgba(0,0,0,0.5); }
+    #report-modal .report-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid rgba(255,255,255,0.07);
+      font-size: 15px; font-weight: 650; color: var(--text); }
+    #report-modal .report-close { background: none; border: none; color: #9086b4; font-size: 24px; line-height: 1; cursor: pointer; padding: 0 4px; }
+    #report-modal .report-body { margin: 0; padding: 16px 18px calc(env(safe-area-inset-bottom) + 20px); overflow: auto; -webkit-overflow-scrolling: touch;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; line-height: 1.55; color: #cdc7e0; white-space: pre-wrap; word-break: break-word; }
+
+    .apps-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      background: rgba(var(--accent-bright-rgb), 0.04);
+      border: 1px solid rgba(var(--border-rgb), 0.08);
+      transition: all 0.15s;
+    }
+    .apps-card:hover { background: rgba(var(--accent-bright-rgb), 0.1); }
+    .apps-card:active { transform: scale(0.98); }
+    .apps-card.active {
+      background: rgba(var(--accent-bright-rgb), 0.12);
+      border-color: rgba(var(--accent-bright-rgb), 0.25);
+    }
+    .apps-card-icon { font-size: 20px; flex-shrink: 0; color: var(--accent-bright); display: inline-flex; align-items: center; justify-content: center; }
+
+    /* Gray — Calendar */
+    .apps-card[data-plugin-id="calendar"] {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+    .apps-card[data-plugin-id="calendar"]:hover { background: rgba(255, 255, 255, 0.08); }
+    .apps-card[data-plugin-id="calendar"] .apps-card-icon { color: rgba(255, 255, 255, 0.55); }
+    .apps-card-info { flex: 1; min-width: 0; }
+    .apps-card-name { font-size: 13px; font-weight: 600; color: var(--text); }
+    .apps-card-desc { font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #apps-container {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+    }
+    /* Only draw the top hairline when an app is actually open (container has
+       content); empty in list view it must not leave a stray line at the bottom. */
+    #apps-container:not(:empty) { border-top: 1px solid rgba(var(--border-rgb), 0.08); }
+    .apps-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 13px;
+    }
+    .apps-empty-icon { font-size: 32px; margin-bottom: 12px; opacity: 0.4; }
+    .app-mount { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+
+    @keyframes loginFadeIn {
+      0%   { opacity: 0; transform: scale(0.96); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    #login-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 500;
+      background: var(--bg-deep);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 28px;
+      padding: 20px;
+      animation: loginFadeIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+      overflow: hidden;
+    }
+
+    /* Fog background on login — matches Soft Fog design */
+    #login-overlay::before {
+      content: '';
+      position: absolute;
+      inset: -15%;
+      width: 130%;
+      height: 130%;
+      background:
+        radial-gradient(ellipse 80% 60% at 30% 70%, rgba(80, 40, 160, 0.22), transparent 65%),
+        radial-gradient(ellipse 60% 50% at 70% 25%, rgba(60, 30, 140, 0.18), transparent 60%),
+        radial-gradient(ellipse 90% 55% at 50% 50%, rgba(100, 60, 200, 0.1), transparent 55%);
+      pointer-events: none;
+      z-index: 0;
+      /* [10/11/2026 #txf3] Tolta `animation: fogDrift … infinite`: i
+         @keyframes fogDrift non sono mai esistiti, non girava niente. Una
+         volta scritti avrebbe girato per sempre su un livello sfocato. */
+      filter: blur(40px);
+    }
+
+    /* Stars on login — bright accent layer */
+    #login-overlay::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image:
+        radial-gradient(1.5px 1.5px at 8% 12%, rgba(196, 167, 255, 0.6), transparent),
+        radial-gradient(1px 1px at 22% 28%, rgba(228, 223, 240, 0.4), transparent),
+        radial-gradient(2px 2px at 38% 8%, rgba(192, 132, 252, 0.7), transparent),
+        radial-gradient(1px 1px at 52% 42%, rgba(228, 223, 240, 0.35), transparent),
+        radial-gradient(1.5px 1.5px at 68% 22%, rgba(196, 167, 255, 0.55), transparent),
+        radial-gradient(1px 1px at 82% 55%, rgba(228, 223, 240, 0.4), transparent),
+        radial-gradient(1px 1px at 12% 65%, rgba(228, 223, 240, 0.3), transparent),
+        radial-gradient(2px 2px at 30% 82%, rgba(192, 132, 252, 0.6), transparent),
+        radial-gradient(1.5px 1.5px at 65% 72%, rgba(196, 167, 255, 0.5), transparent),
+        radial-gradient(1px 1px at 88% 88%, rgba(228, 223, 240, 0.45), transparent),
+        radial-gradient(2px 2px at 18% 48%, rgba(var(--accent-bright-rgb), 0.6), transparent),
+        radial-gradient(1.5px 1.5px at 48% 18%, rgba(192, 132, 252, 0.5), transparent),
+        radial-gradient(2px 2px at 78% 68%, rgba(var(--accent-bright-rgb), 0.55), transparent),
+        radial-gradient(2.5px 2.5px at 55% 85%, rgba(192, 132, 252, 0.65), transparent);
+      pointer-events: none;
+      z-index: 0;
+      /* [10/11/2026 #txf3] Tolta `animation: twinkle3 … infinite`: anche qui
+         i @keyframes non esistevano, le stelle sono sempre state ferme. */
+    }
+
+    #login-overlay > * { position: relative; z-index: 1; }
+
+    #login-overlay.hidden { display: none; }
+
+    #login-overlay h2 {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 50%, #e9d5ff 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin: 0;
+      text-align: center;
+    }
+
+    #login-overlay .login-subtitle {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: -18px;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      opacity: 0.5;
+    }
+
+    /* [12/11/2026] Tolti tasto dell'impronta, «or» e offerta «Set Up
+       Fingerprint» della pagina d'accesso: l'impronta non c'è più (il proprietario). */
+
+    /* Server config link on login screen */
+    #server-config-link {
+      margin-top: 24px;
+      font-size: 11px;
+      color: var(--text-dim);
+      opacity: 0.5;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    #server-config-link:hover { opacity: 1; }
+
+    /* Server config overlay */
+    #server-config-overlay {
+      position: fixed; inset: 0; z-index: 100000;
+      background: rgba(6, 4, 26, 0.92);
+      display: flex; align-items: center; justify-content: center;
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+    }
+    #server-config-overlay.hidden { display: none; }
+    .server-config-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 24px;
+      width: 90%; max-width: 360px;
+      position: relative;
+      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(20px);
+    }
+    .server-config-panel h3 {
+      font-family: var(--font);
+      font-size: 16px; font-weight: 600;
+      color: var(--accent);
+      margin: 0 0 6px 0;
+    }
+    .server-config-panel p {
+      font-family: var(--font);
+      font-size: 12px; color: var(--text-dim);
+      margin: 0 0 16px 0;
+    }
+    #server-url-input {
+      width: 100%; box-sizing: border-box;
+      background: rgba(10, 5, 25, 0.7);
+      border: 1px solid rgba(var(--accent-rgb), 0.15);
+      border-radius: 12px;
+      padding: 12px 16px;
+      color: var(--text); font-family: var(--mono); font-size: 13px;
+      outline: none;
+    }
+    #server-url-input:focus { border-color: rgba(var(--accent-rgb), 0.4); }
+    #server-url-input::placeholder { color: rgba(var(--accent-bright-rgb), 0.3); }
+    .server-config-presets {
+      display: flex; gap: 8px; margin: 12px 0;
+    }
+    .server-preset {
+      flex: 1; padding: 8px; border-radius: 10px;
+      border: 1px solid var(--border);
+      background: transparent; color: var(--text-dim);
+      font-family: var(--font); font-size: 11px;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .server-preset:hover { border-color: var(--accent); color: var(--text); }
+    #server-test-status {
+      font-family: var(--font); font-size: 12px;
+      min-height: 20px; margin: 8px 0;
+      text-align: center;
+    }
+    .server-config-actions {
+      display: flex; gap: 8px;
+    }
+    #server-test-btn, #server-save-btn {
+      flex: 1; padding: 10px; border-radius: 12px;
+      font-family: var(--font); font-size: 13px; font-weight: 600;
+      cursor: pointer; border: none;
+    }
+    #server-test-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+    }
+    #server-save-btn {
+      background: linear-gradient(135deg, var(--accent), var(--cyan));
+      color: white;
+    }
+    #server-config-close {
+      position: absolute; top: 12px; right: 16px;
+      background: none; border: none;
+      color: var(--text-dim); font-size: 20px;
+      cursor: pointer; padding: 4px;
+    }
+
+    /* Login form container */
+    .login-form {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      max-width: 300px;
+    }
+
+    #login-btn {
+      width: 100%;
+      background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%);
+      color: white;
+      border: none;
+      padding: 14px 44px;
+      border-radius: 50px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 24px rgba(var(--accent-rgb), 0.45), 0 0 0 1px rgba(var(--accent-bright-rgb), 0.15);
+      letter-spacing: 0.5px;
+    }
+
+    #login-btn:hover {
+      box-shadow: 0 6px 32px rgba(var(--accent-rgb), 0.6), 0 0 0 1px rgba(var(--accent-bright-rgb), 0.25);
+      transform: translateY(-1px);
+    }
+
+    #login-btn:active {
+      transform: scale(0.96);
+      box-shadow: 0 2px 16px var(--accent-glow);
+    }
+
+    #login-error {
+      color: var(--red);
+      font-size: 12px;
+      min-height: 18px;
+      font-weight: 500;
+      text-align: center;
+    }
+
+    /* 151 Watermark — removed (invisible, wasted compositing) */
+
+    /* [2026-10-12] Tolto il contenitore dell'intrattenimento (#entertainment,
+       .view-entertainment, ent-fade-in): è l'app 151 Entertainment. */
+
+    /* Rally Radio Player Overlay removed 2026-04-14 (owner-only platform cleanup). */
+
+/* === Slot System === */
+.slot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.slot--hidden {
+  display: none !important;
+}
+
+/* [2026-10-16, il proprietario] TOLTA LA BARRA NERA IN ALTO: #status-bar-slot >
+   #main-topbar (pillola dei consumi + «The 151 Machine» al centro) non esiste
+   più, e con lei le sue regole (zone, wordmark, .tb-chip della barra, ritocchi
+   S24). #header è di nuovo la cima della pagina: la sua padding-top
+   calc(10px + var(--top-inset)) libera da sola la fascia di sistema Android.
+   Le percentuali vivono nelle intestazioni qui sotto. */
+
+/* === Panel headings: SESSIONS (left sidebar) and PLUGINS (right panel) ===
+   2026-10-16, the owner. One family for both: same height as #header (44px row +
+   10px above and below + the system inset), so on the PC the line under the
+   Sessions heading continues the line under the chat row; same divider token
+   as #header::after; same title face. */
+.panel-header {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(64px + var(--top-inset));
+  padding: 10px var(--space-2) 10px var(--space-5);
+  padding-top: calc(10px + var(--top-inset));
+}
+.panel-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--divider-w);
+  background: var(--divider);
+}
+/* On the phone the sidebar slides over the chat row: the translucent panel
+   let «Overseer · Opus» ghost through behind SESSIONS. The heading is solid. */
+#sidebar-header { background: var(--bg-deep); }
+.panel-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+

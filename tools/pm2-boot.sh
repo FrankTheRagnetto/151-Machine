@@ -8,7 +8,7 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PM2="$(command -v pm2 || echo "$HOME/.local/bin/pm2")"
+PM2="$HOME/.local/lib/node_modules/pm2/bin/pm2"
 ECO="$REPO/ecosystem.linux.config.js"
 cd "$REPO" || exit 1
 
@@ -52,9 +52,9 @@ else
   echo "[pm2-boot] WARNING: 151-machine not healthy after boot — check 'pm2 logs 151-machine'" >&2
 fi
 
-# 6. [2026-10-12] Le copie locali dei portali esterni (5001-5003) non le accende
+# 6. [2026-10-12] Le copie locali dei portali della scuola (5001-5003) non le accende
 # più la Machine: il proprietario ha tolto dalla Machine gli accessi ai portali («la machine
-# non ha più necessità di entrare nei portali»), e il loro script di avvio se
-# n'è andato con loro. Se restano sotto pm2, è una scelta, non di qui.
+# non ha più necessità di entrare nei portali»), e il loro script di avvio in tools/ se
+# n'è andato con loro. Se restano sotto pm2, è una scelta del proprietario, non di qui.
 
 exit 0

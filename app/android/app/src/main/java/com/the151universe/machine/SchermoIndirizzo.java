@@ -21,7 +21,7 @@ import java.net.InetAddress;
 import java.net.URL;
 
 /**
- * La schermata «dov'è il tuo PC?» [24/12/2026]: nativa, PRIMA della
+ * La schermata «dov'è il tuo PC?» [24/12/2026 #mp7v]: nativa, PRIMA della
  * WebView. Esce solo nell'app con l'indirizzo di fabbrica finto (vedi
  * IndirizzoScelto), al primo avvio o quando chi usa l'app chiede di cambiarlo
  * dalla riga «PC not reachable». Mentre è a schermo non esiste nessun Bridge:
@@ -106,7 +106,7 @@ final class SchermoIndirizzo {
 
         final Runnable prova = () -> {
             // Una prova per volta: Invio arriva due volte (giù e su) e il tasto può
-            // essere toccato mentre si bussa (visto su un telefono vero: due salvataggi).
+            // essere toccato mentre si bussa (visto sull'A52s: due salvataggi).
             if (!vai.isEnabled()) return;
             final String url = IndirizzoScelto.leggi(campo.getText().toString(), portaSolita);
             if (url == null) {

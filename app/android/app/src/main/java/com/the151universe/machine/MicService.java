@@ -38,7 +38,7 @@ public class MicService extends Service {
     public static final String ACTION_STOP  = "mic.recording.STOP";
 
     /*
-     * Guardia contro il servizio orfano. Se la pagina che
+     * Guardia contro il servizio orfano (#vp88, 10/11/2026). Se la pagina che
      * l'ha acceso muore senza dire stop (ricaricamento, Activity distrutta,
      * pagina d'errore), nessuno lo spegne più e la Machine resta fra le «app
      * attive» di Samsung in sottofondo. Ogni 60 s si guarda se sul telefono
@@ -134,7 +134,7 @@ public class MicService extends Service {
         Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        // «it takes several seconds for the notification»:
+        // «it takes several seconds for the notification» (il proprietario, 11/10/2026):
         // da Android 12 la notifica di un servizio in primo piano di tipo
         // microfono viene RIMANDATA fino a 10 s, a meno che l'app non chieda
         // di mostrarla subito. Il microfono è acceso da subito: deve dirlo da subito.

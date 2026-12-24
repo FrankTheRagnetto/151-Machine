@@ -1,5 +1,5 @@
 // La sonda del telefono non manda più in grigio per un colpo solo (27/10/2026).
-// il proprietario: «la Machine va in grigio a sprazzi e torna normale da sola».
+// Il proprietario: «la Machine va in grigio a sprazzi e torna normale da sola».
 // Causa: OfflineBridge.java segnava «PC giù» alla PRIMA sonda mancata (2,5 s)
 // e la lanciava a ogni onCapabilitiesChanged (a raffica col segnale Wi-Fi).
 // Misurato dal PC verso il telefono: 3% di pacchetti persi, picchi 0,4–0,8 s.
@@ -9,8 +9,8 @@
 //      all'avvio una mancata basta; giu() è subito.
 //   B. OfflineBridge.java usa il giudice, riprova dopo una mancata, e
 //      onCapabilitiesChanged sonda solo per risalire.
-//   [07/11/2026] Più paziente: da «su» il grigio vuole 2 mancate E
-//   12 s dalla prima della fila (telefono su Starlink, buchi di pochi secondi).
+//   [07/11/2026] Più paziente (il proprietario): da «su» il grigio vuole 2 mancate E
+//   12 s dalla prima della fila (S24 su Starlink, buchi di pochi secondi).
 // Sul telefono vero: checklist al proprietario.
 'use strict';
 const assert = require('assert');
@@ -76,10 +76,10 @@ public class Prova {
     assert.strictEqual(out.trim(), [
       'avvio-mancata false',       // PC spento all'avvio: subito la copia
       'avvio-buona true',
-      'una-mancata true',          // IL CASO DI il proprietario: un colpo solo non è grigio
+      'una-mancata true',          // IL CASO DEL PROPRIETARIO: un colpo solo non è grigio
       'buona-azzera true',
       'una-mancata-bis true',      // il conto è ripartito da zero
-      'seconda-a-5s true',         // IL CASO DI buco Starlink di 5 s, niente grigio
+      'seconda-a-5s true',         // IL CASO DEL PROPRIETARIO 07/11: buco Starlink di 5 s, niente grigio
       'terza-a-11s true',
       'a-12s-giu false',           // 12 s dalla PRIMA mancata: giù davvero
       'risale true',

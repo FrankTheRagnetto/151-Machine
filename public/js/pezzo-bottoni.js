@@ -3,7 +3,7 @@
  * Una risposta può finire con un blocco <options><option>…</option></options>:
  * la chat lo toglie dal testo e ne fa dei bottoni. Prima lo toglieva con una
  * regex cieca su TUTTO il testo, anche dentro un blocco di codice o in mezzo a
- * una frase: oggi (09/10) ha mangiato un pezzo di un prompt e,
+ * una frase: oggi (09/10) ha mangiato un pezzo del prompt del Director 117 e,
  * peggio, tutto il report del Machine da «Se una risposta nominasse» in giù
  * (una citazione in mezzo al testo + il vero blocco in fondo = sparito tutto
  * quello che stava fra i due, anche dal tasto Copia).

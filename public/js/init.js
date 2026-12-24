@@ -33,7 +33,7 @@ function markMachineSeen() {
 }
 
 function ensureLiveSession() {
-  // Già stato qui: il vuoto è una scelta, si rispetta.
+  // Già stato qui: il vuoto è una scelta del proprietario, si rispetta.
   if (machineSeenBefore()) { showEmptyState(); return; }
   if (window.chatAvailable !== false && typeof window._launchTeam === 'function') {
     window._launchTeam('overseer');
@@ -44,17 +44,14 @@ function ensureLiveSession() {
 
 // --- Init ---
 async function init() {
-  // I permessi Android li chiede MainActivity.requestNeededPermissions() (Java):
-  // il ponte JS «AndroidPermissions» non è mai esistito, tolto 12/10.
   // Check CLI/chat availability (entertainment-only mode when no chat)
   try {
     var healthRes = await fetch(getServerUrl() + '/api/health', { cache: 'no-store' });
     var healthData = await healthRes.json();
-    window.cliAvailable = healthData.cliAvailable !== false;
     window.chatAvailable = healthData.chatAvailable !== false;
-  } catch(e) { window.cliAvailable = true; window.chatAvailable = true; }
+  } catch(e) { window.chatAvailable = true; }
 
-  // [2026-10-07] Senza PC l'app resta LA STESSA: niente più schermata
+  // [2026-10-07] Senza PC l'app resta LA STESSA (il proprietario): niente più schermata
   // «Entertainment Mode». Le sessioni si leggono dalla copia del telefono
   // (loadSessions ripiega su 151-sessions-cache quando /api risponde 503
   // offline), il compositore lo spegne il grigio della modalità OFFLINE.
@@ -76,10 +73,11 @@ async function init() {
 
     await loadSessions();
     if (window.chatAvailable) await loadCommands();
-    // Le squadre di chi usa l'app (GET /api/squadre): si uniscono e la lista si ridisegna.
-    if (typeof window.loadSquadre === 'function') window.loadSquadre();
+    window.caricaModelli();
     requestNotificationPermission();
     loadClientPlugins();
+    // #68a2: sul PC largo la barra dei plugin resta aperta accanto alla chat.
+    if (typeof window.pinAppsPanel === 'function') window.pinAppsPanel();
 
     // Determine which session to restore
     var targetId = null;
@@ -94,15 +92,15 @@ async function init() {
     if (targetId) {
       var target = sessions.find(function(s) { return s.id === targetId; });
       if (target) {
-        switchSession(target.id);
+        switchSession(target.id, { tieniLista: true });
       } else if (sessions.length > 0) {
         console.warn('[INIT] Saved session not found, using first');
-        switchSession(sessions[0].id);
+        switchSession(sessions[0].id, { tieniLista: true });
       } else {
         ensureLiveSession();
       }
     } else if (sessions.length > 0) {
-      switchSession(sessions[0].id);
+      switchSession(sessions[0].id, { tieniLista: true });
     } else {
       ensureLiveSession();
     }
@@ -124,7 +122,7 @@ async function init() {
     if (activeSessionId && typeof window._rehydrateDraftAttachments === 'function') {
       window._rehydrateDraftAttachments(activeSessionId);
     }
-    // No autoResize() call needed here any more: sessions.js now owns a `value`
+    // No autoResize() call needed here any more: sessioni-lista.js now owns a `value`
     // setter on #message-input that sizes the box on EVERY assignment, so the
     // draft restore above is already correct. The explicit call that used to sit
     // here was a per-call-site patch for a problem that had twelve call sites.
@@ -151,6 +149,10 @@ async function init() {
       var overlay = document.getElementById('restart-overlay');
       var mainApp = document.getElementById('app');
 
+      // Il server è già tornato: qui solo la sfera, non la scritta «Server Restarting» (#k44g).
+      document.getElementById('restart-text').textContent = '';
+      document.getElementById('restart-sub').textContent = '';
+
       // Start with app hidden behind restart overlay
       overlay.classList.add('show', 'restarting');
       mainApp.classList.add('restart-hidden');
@@ -170,7 +172,7 @@ async function init() {
           mainApp.style.transition = '';
           mainApp.style.opacity = '';
 
-          // Novità dopo la consegna (window.showWhatsNew in js/ws.js).
+          // Novità dopo la consegna (window.showWhatsNew in js/riavvio.js).
           if (window.showWhatsNew) window.showWhatsNew();
 
           ensureInputVisible();
@@ -213,7 +215,7 @@ function ensureInputVisible() {
 
 // Startup: if no server URL, ask for one. If a server URL exists, validate the
 // token; without a token, take one from the server (no password since
-// 12/11/2026 — only the PC and the owner's Tailscale get through).
+// 12/11/2026, #56p7 — only the PC and the owner's Tailscale get through).
 if (!serverUrl) {
   // No server configured — the address goes in first («Configure server»).
   var _errNoServer = document.getElementById('login-error');
@@ -228,7 +230,7 @@ if (!serverUrl) {
   // rejected by the server). A network timeout or any non-401 server hiccup must
   // NOT bounce a phone with a valid token back to the password page — that
   // fragile 6s probe was the cause of the restart login loop / triple prompt.
-  // [12/11/2026] Nessuna impronta: con un gettone si entra diretti.
+  // [12/11/2026] Nessuna impronta (il proprietario): con un gettone si entra diretti.
 
   // Proceed into the app using the token we already hold. Explicitly hide the
   // login overlay so it never flashes behind the app.
@@ -302,7 +304,7 @@ if (!serverUrl) {
           // res.ok OR a transient non-401 server error (5xx, etc.): trust the
           // token and boot. Never flash the password page on a server hiccup.
           //
-          //, GIRO PRESTAZIONI: this probe already paid for the
+          // The owner 2026-08-27, GIRO PRESTAZIONI: this probe already paid for the
           // whole session list (MEASURED 313 KB) and used to discard it, so the
           // loadSessions() that init() fires moments later downloaded the exact
           // same bytes a second time. Park the body for it instead. Booting is
@@ -331,7 +333,7 @@ if (!serverUrl) {
       });
   });
 } else {
-  // Have server but no token — take one (no password since 12/11/2026).
+  // Have server but no token — take one (no password since 12/11/2026, #56p7).
   // If the server refuses (not on Tailscale) the overlay says so, with Retry.
   dismissBootOverlay();
   if (window.doLogin) window.doLogin();

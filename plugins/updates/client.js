@@ -2,9 +2,9 @@
  * The 151 Machine — Updates plugin (client)
  * ===================================================================
  * Apps-panel plugin (category "app"), renderInPanel pattern, no build step.
- * Everything visible is in English.
+ * Everything visible is in English (the owner, 12/10/2026).
  *
- * ── One gesture ──
+ * ── One gesture (the owner 16/10/2026: «I typically just update everything») ──
  * The top of the panel is a single status block: how many updates wait and
  * ONE big button, «Update everything» («così clicco solo su update sarebbe
  * gasante»). Copying the command and pasting it in a terminal stays as the
@@ -35,8 +35,8 @@
  * panel closes. The live view is updated piece by piece, never repainted
  * whole, so a half-typed answer is never wiped.
  *
- * Look: colours, fonts, radii, sizes only from main.css variables; the 320 px
- * panel is the only width: everything wraps, nothing scrolls
+ * Look: colours, fonts, radii, sizes only from the page's variables (public/css/base.css); the 320 px
+ * panel is the only width (the owner 15/10): everything wraps, nothing scrolls
  * sideways. History: git log -- plugins/updates/client.js.
  */
 (function () {
@@ -99,7 +99,7 @@
   var IC_POWER = '<svg ' + SVG + '><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>';
 
   var CSS = [
-    // The wrap scrolls itself: .app-mount (main.css) is a fixed-height,
+    // The wrap scrolls itself: .app-mount (css/pannelli-accesso.css) is a fixed-height,
     // overflow:hidden column, so the plugin owns its vertical scroll.
     '.upd-wrap{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;padding:var(--space-3) var(--space-3) var(--space-6);color:var(--text);font:var(--fs-sm)/1.5 var(--font)}',
     '.upd-wrap *{box-sizing:border-box}',
@@ -230,6 +230,7 @@
     '.upd-list .g{flex:0 0 auto;font-size:var(--fs-xs);line-height:1.3;border:1px solid rgba(var(--border-rgb),.24);border-radius:var(--r-xs);padding:0 4px}',
     '.upd-list .v{flex:0 1 auto;min-width:0;max-width:100%;margin-left:auto;overflow-wrap:anywhere;font:var(--fs-xs) var(--mono)}',
     '.upd-foot{margin:var(--space-4) 0 0;font-size:var(--fs-xs);line-height:1.5;color:var(--text-dim)}',
+    '.upd-hero+.upd-what{margin:0 0 var(--space-4)}',
     '.upd-foot b{color:var(--text);font-weight:600}',
     '@media (prefers-reduced-motion:reduce){.upd-hero,.upd-confirm,.upd-ask,.upd-dot.busy{animation:none}.upd-chev,.upd-bar i{transition:none}.upd-bar.ind i{animation:none;width:100%;opacity:.35}}',
   ].join('\n');
@@ -259,7 +260,7 @@
   function shown(ch) { return ch.state !== 'absent' && ch.state !== 'empty'; }
   function hhmm(iso) {
     var d = new Date(iso);
-    return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return isNaN(d) ? '' : ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); // 24 h, like the rest of the app
   }
   function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
 
@@ -578,7 +579,7 @@
       meta = '<b>' + esc(label) + '</b> · updating';
       hero = ''; list = ''; foot = '';
     }
-    if (!live) foot += '<p class="upd-foot">Update everything runs only the commands of the channels below. The password goes to the PC and nowhere else.</p>';
+    if (!live) hero += '<p class="upd-foot upd-what">Update everything runs only the commands of the channels below. The password goes to the PC and nowhere else.</p>';
     var html = '<div class="upd-wrap">' +
       '<div class="upd-top"><div class="upd-meta">' + meta + '</div>' +
       (live ? '' : '<button type="button" class="upd-again"' + (model.phase === 'loading' ? ' disabled' : '') + '>' + IC_AGAIN +
@@ -781,7 +782,7 @@
       var f = slot.querySelector('input') || slot.querySelector('.upd-ans.is-def') || slot.querySelector('.upd-ans');
       if (!f) return;
       try { f.focus({ preventScroll: true }); } catch (_) { f.focus(); }
-      try { slot.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {}
+      try { slot.scrollIntoView({ block: 'nearest', behavior: window.menoMovimento() ? 'auto' : 'smooth' }); } catch (_) {}
     }
 
     function wireAsk() {

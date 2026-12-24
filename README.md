@@ -6,10 +6,10 @@ Part of The 151 Universe family of apps.
 
 ## Download
 
-Version 1.30.0, from the [latest release](https://github.com/FrankTheRagnetto/151-Machine/releases/latest):
+Version 1.30.1, from the [latest release](https://github.com/FrankTheRagnetto/151-Machine/releases/latest):
 
-- **Linux (x64)**: [151-machine-1.30.0-linux-x64.tar.gz](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.0-linux-x64.tar.gz) – unpack it and run `./start.sh`. It needs Claude Code installed and signed in on the PC. The Claude Agent SDK is not bundled (its license does not allow it): on the first start `start.sh` fetches it with npm, so Node.js 20+ must be there.
-- **Android**: [151-machine-1.30.0.apk](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.0.apk)
+- **Linux (x64)**: [151-machine-1.30.1-linux-x64.tar.gz](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.1-linux-x64.tar.gz) – unpack it and run `./start.sh`. It needs Claude Code installed and signed in on the PC. The Claude Agent SDK is not bundled (its license does not allow it): on the first start `start.sh` fetches it with npm, so Node.js 20+ must be there.
+- **Android**: [151-machine-1.30.1.apk](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.1.apk)
 
 **Android** – download the APK on the phone, open it and allow your browser to install apps when Android asks. If you already have a copy of this app that you built yourself, uninstall it first: Android does not update an app signed with a different key. Release APKs are signed with the certificate SHA-256 `BA:F6:6C:75:55:C0:EE:8A:72:ED:FF:86:93:2B:78:A5:97:37:A5:8E:F8:B0:FE:D2:27:D2:D9:D6:8C:64:8F:B1` (`apksigner verify --print-certs <file>.apk`).
 
@@ -36,7 +36,7 @@ The app asks «Where is your PC?». Write the Tailscale name of the PC that runs
 - **Phone** – an Android app (Capacitor, `app/`) that loads the page served by your PC over your private network (Tailscale); a browser works too.
 - **Dictation** – optional speech-to-text on the PC (`whisper-service/`, faster-whisper, local only).
 - **Plugins** – small extras in `plugins/` (quick actions, notifications, code blocks, super agents, updates…).
-- **Your teams** – teams and super agents are yours to choose: copy `docs/squadre.example.json` to `~/.151machine/squadre.json` (or point the `MACHINE_SQUADRE` environment variable at your own file) and edit it; without that file the app shows only «New Session».
+- **Your agents** – every slash command you keep in `~/.claude/commands/` (one `.md` file each) shows up as an agent you can open from the app; the list is read from that folder every time, so nothing has to be configured here.
 
 ## Run
 Requirements: Node 20+, Claude Code installed and signed in on the PC, Tailscale to reach it from the phone. Python 3 + faster-whisper only for dictation.

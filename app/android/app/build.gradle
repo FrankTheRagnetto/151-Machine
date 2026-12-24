@@ -7,8 +7,8 @@ android {
         applicationId "com.the151universe.machine"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 34
-        versionName "1.30.0"
+        versionCode 35
+        versionName "1.30.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -21,7 +21,7 @@ android {
             // Each release was inflating the next one, and a fat APK is exactly
             // what makes the download stall. Nothing ever loads an APK from
             // local assets (the app is served from the Pi), so drop them.
-            // `!<dir>_mockups` [24/12/2026]: public/_mockups (bozze di lavoro, fuori da
+            // `!<dir>_mockups` [24/12/2026 #qta7]: public/_mockups (bozze di lavoro, fuori da
             // git) era arrivata a 2589 file e 17 MB: l'APK 1.29.0 pesava 24 MB contro 6.
             // La copia offline non apre mai una bozza.
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!*.apk:!<dir>_mockups'
@@ -34,12 +34,45 @@ android {
     buildTypes {
         release {
             // 15/11: si consegna la release (la debug Android non la compila mai: avvio 1,2 s di Capacitor
-            // interpretato sul telefono di prova). Stessa chiave della debug di sempre, così si aggiorna sopra.
+            // interpretato sull'A52s). Stessa chiave della debug di sempre, così si aggiorna sopra.
             signingConfig signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+}
+
+// Gli indirizzi di casa non stanno nel codice: capacitor.config.json porta un
+// nome d'esempio, e l'app allora chiede «dov'è il tuo PC?» al primo avvio. Chi
+// costruisce per sé scrive i suoi in ~/.151machine/app-indirizzi.json
+//   {"url": "http://<pc>:3170", "riserva": "http://<altro-pc>:3170"}   («riserva» facoltativa)
+// e l'APK nasce con quelli di fabbrica: una copia della config, coi suoi
+// indirizzi, negli asset del tipo di build (che vincono su quelli di main).
+def indirizziDiCasa = new File(System.getProperty('user.home'), '.151machine/app-indirizzi.json')
+if (indirizziDiCasa.exists()) {
+    def dirCasa = layout.buildDirectory.dir('casa-assets')
+    def configBase = file('src/main/assets/capacitor.config.json')
+    def scriviIndirizzi = tasks.register('indirizziDiCasa') {
+        inputs.files(configBase, indirizziDiCasa)
+        outputs.dir(dirCasa)
+        doLast {
+            def cfg = new groovy.json.JsonSlurper().parse(configBase)
+            def casa = new groovy.json.JsonSlurper().parse(indirizziDiCasa)
+            if (!(casa.url ==~ /https?:\/\/[A-Za-z0-9.\-]+(:\d+)?/)) throw new GradleException('app-indirizzi.json: «url» non è un indirizzo http(s)://nome[:porta]')
+            cfg.server.url = casa.url
+            if (casa.riserva) {
+                if (!(casa.riserva ==~ /https?:\/\/[A-Za-z0-9.\-]+(:\d+)?/)) throw new GradleException('app-indirizzi.json: «riserva» non è un indirizzo http(s)://nome[:porta]')
+                cfg.plugins = cfg.plugins ?: [:]
+                cfg.plugins.Riserva = [url: casa.riserva]
+            }
+            def esce = new File(dirCasa.get().asFile, 'capacitor.config.json')
+            esce.parentFile.mkdirs()
+            esce.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(cfg)), 'UTF-8')
+        }
+    }
+    android.sourceSets.release.assets.srcDir(dirCasa)
+    android.sourceSets.debug.assets.srcDir(dirCasa)
+    preBuild.dependsOn(scriviIndirizzi)
 }
 
 repositories {
@@ -58,6 +91,7 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+    if (findProject(':casa') != null) implementation project(':casa')
 }
 
 apply from: 'capacitor.build.gradle'

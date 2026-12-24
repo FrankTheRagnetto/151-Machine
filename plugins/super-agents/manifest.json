@@ -14,7 +14,10 @@
   "settings": {
     "agents": {
       "type": "object",
-      "default": {}
+      "default": {
+        "director": { "on": true, "color": "#facc15", "icon": "sun" },
+        "council": { "on": false, "color": "#2979ff", "icon": "scale" }
+      }
     }
   }
 }

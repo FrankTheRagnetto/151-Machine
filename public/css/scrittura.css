@@ -1,0 +1,431 @@
+    /* --- Input Area / Composer --- */
+    #input-area {
+      flex-shrink: 0;
+      margin: 0 12px 12px;
+      /* When keyboard is reported open but WebView hasn't resized (resume bug),
+         --keyboard-height lifts the composer above the IME. When adjustResize
+         fired normally, --keyboard-height is 0 and this collapses to bottom-inset. */
+      margin-bottom: calc(max(12px, var(--bottom-inset)) + var(--keyboard-height, 0px));
+      /* [10/11/2026 BATTERIA #txf3] Senza sfocatura: il riquadro non sta
+         sopra la chat (è sotto, nella colonna), dietro c'è solo lo sfondo fermo. */
+      background: linear-gradient(180deg, rgba(20, 14, 44, 0.72), rgba(10, 7, 26, 0.78));
+      border: 1px solid rgba(var(--border-rgb), 0.22);
+      border-radius: 24px;
+      padding: 6px 6px 6px 12px;
+      position: relative;
+      max-width: 100%;
+      overflow: visible;
+      box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      transition: margin-bottom 0.15s ease,
+                  border-color var(--motion-base) var(--ease-out),
+                  box-shadow var(--motion-base) var(--ease-out),
+                  background var(--motion-base) var(--ease-out);
+    }
+
+    #input-area.focused {
+      border-color: rgba(var(--accent-bright-rgb), 0.45);
+      background: linear-gradient(180deg, rgba(28, 18, 60, 0.78), rgba(14, 10, 36, 0.82));
+      box-shadow: var(--shadow-lg),
+                  0 0 0 1px rgba(var(--accent-bright-rgb), 0.15),
+                  0 0 24px rgba(var(--accent-bright-rgb), 0.18),
+                  inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    #attachment-bar {
+      display: none;
+      gap: 8px;
+      padding: 4px 0 8px;
+      flex-wrap: wrap;
+    }
+
+    #attachment-bar.has-files { display: flex; }
+
+    .attachment-chip {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      padding: 4px 8px;
+      border-radius: 16px;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    /* Nome lungo coi puntini (#k44g): la × resta sempre sullo schermo. */
+    .attachment-chip { max-width: 100%; box-sizing: border-box; }
+    .attachment-chip .chip-testo { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+    .attachment-chip .chip-nome { overflow: hidden; text-overflow: ellipsis; }
+    .attachment-chip.errore { border-color: var(--red); }
+    .attachment-chip.errore .chip-status { color: var(--red); }
+
+    .attachment-chip .chip-size {
+      color: var(--text-dim);
+      opacity: 0.7;
+      margin-left: 2px;
+    }
+
+    .attachment-chip .remove {
+      background: none;
+      border: none;
+      color: var(--red);
+      cursor: pointer;
+      font-size: 14px;
+      padding: 0 2px;
+    }
+    /* #k44g: un allegato solo = la × prende 44 px col dito. Con più righe resta a 36, il passo delle righe
+       (barra-alta-telefono.css): oltre, toglierebbe quello sotto. */
+    #attachment-bar .attachment-chip:only-child .remove::after { top: -13px; bottom: -13px; }
+
+    #input-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+    }
+
+    /* 2026-08-16 round #4 — the paperclip LEFT the input row (more space for
+       typing): the visible "File" button now lives in the toolbar above
+       (quick-actions plugin) and forwards its tap here. The button stays in
+       the DOM as the INVISIBLE trigger holding all the picker wiring
+       (input.js: Capacitor native picker on phone + web file-input fallback),
+       so phone and PC behavior is untouched. */
+    #attach-btn { display: none; }
+
+    .send-pulse {
+      animation: sendPulse 0.3s ease-out !important;
+    }
+    @keyframes sendPulse {
+      0% { transform: scale(1); }
+      40% { transform: scale(0.85); }
+      100% { transform: scale(1); }
+    }
+
+    #stop-btn {
+      display: none;
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      touch-action: manipulation;
+      border-radius: 50%;
+      border: 1px solid rgba(239, 68, 68, 0.38);
+      background: rgba(239, 68, 68, 0.2);
+      color: var(--red);
+      font-size: 14px;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+      opacity: 1;
+    }
+    #stop-btn:active { transform: scale(0.88); background: rgba(239, 68, 68, 0.25); }
+
+    /* V3 — Separate Mic and Send buttons (always visible) */
+    #mic-btn {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      touch-action: manipulation;
+      border-radius: 50%;
+      border: 1px solid rgba(var(--border-rgb), 0.28);
+      background: rgba(var(--border-rgb), 0.14);
+      color: var(--text-dim);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: all 0.2s ease;
+      padding: 0;
+      opacity: 0.85;
+    }
+    #mic-btn:active { transform: scale(0.88); opacity: 1; }
+    #mic-btn.recording {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(239, 68, 68, 0.3);
+      color: var(--red);
+      opacity: 1;
+      animation: micPulse 1.2s ease-in-out infinite;
+    }
+    @keyframes micPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+    }
+    #mic-btn.starting { opacity: 0.8; animation: micPulse 0.8s ease-in-out infinite; }
+    #mic-btn.stopping {
+      opacity: 0.9;
+      color: transparent;
+      border: 2px solid rgba(var(--accent-bright-rgb), 0.25);
+      border-top-color: var(--accent-bright, #a78bfa);
+      background: transparent;
+      animation: micSpin 0.7s linear infinite;
+    }
+    @keyframes micSpin { to { transform: rotate(360deg); } }
+    /* Transcribing: a calm inline spinner ON the mic button — replaces the old
+       black "Trascrizione… -1 min" toast that flickered every few seconds. */
+    #mic-btn.transcribing {
+      opacity: 0.9;
+      color: transparent;
+      border: 2px solid rgba(var(--accent-bright-rgb), 0.25);
+      border-top-color: var(--accent-bright, #a78bfa);
+      background: transparent;
+      animation: micSpin 0.7s linear infinite;
+    }
+    #mic-btn.transcribing::after { display: none !important; }
+    #mic-btn.mic-dictation::after {
+      content: "";
+      display: none;
+    }
+    #mic-btn.recording::after {
+      content: "";
+      display: block;
+      position: absolute;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--red, #ef4444);
+      top: 4px; right: 4px;
+      box-shadow: 0 0 6px rgba(239,68,68,0.8);
+      animation: micDot 1s ease-in-out infinite;
+    }
+    #mic-btn { position: relative; }
+    @keyframes micDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    #send-btn-new {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      touch-action: manipulation;
+      border-radius: 50%;
+      border: 1px solid rgba(var(--accent-bright-rgb),0.32);
+      background: rgba(var(--accent-bright-rgb),0.18);
+      color: var(--text-dim);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: transform var(--motion-fast) var(--ease-out),
+                  background var(--motion-base) var(--ease-out),
+                  box-shadow var(--motion-base) var(--ease-out),
+                  border-color var(--motion-base) var(--ease-out),
+                  opacity var(--motion-base) var(--ease-out);
+      padding: 0;
+      opacity: 0.85;
+    }
+    #send-btn-new.has-text {
+      background: linear-gradient(135deg, var(--accent), #8b5cf6);
+      border-color: transparent;
+      color: white;
+      box-shadow: 0 4px 20px rgba(var(--accent-bright-rgb), 0.45),
+                  0 0 0 1px rgba(var(--accent-bright-rgb), 0.25);
+      opacity: 1;
+    }
+    #send-btn-new.has-text:hover {
+      box-shadow: 0 6px 24px rgba(var(--accent-bright-rgb), 0.55),
+                  0 0 0 2px rgba(var(--accent-bright-rgb), 0.35);
+      transform: translateY(-1px);
+    }
+    #send-btn-new:active { transform: scale(0.88); }
+    #send-btn-new.has-text:active { transform: scale(0.92); }
+    #send-btn-new.uploading {
+      opacity: 0.5;
+      pointer-events: none;
+      animation: uploadPulse 1.2s ease-in-out infinite;
+    }
+    #send-btn-new:disabled { pointer-events: none; }
+    @keyframes uploadPulse {
+      0%, 100% { opacity: 0.4; }
+      50% { opacity: 0.8; }
+    }
+    #attachment-bar.uploading::after {
+      content: 'Uploading...';
+      display: block;
+      width: 100%;
+      font-size: 11px;
+      color: var(--accent-bright);
+      opacity: 0.8;
+      animation: uploadPulse 1.2s ease-in-out infinite;
+    }
+
+    /* --- TTS Listen Button --- */
+    .message.assistant .listen-btn {
+      position: absolute;
+      bottom: 6px;
+      right: 44px;
+      background: rgba(14, 8, 32, 0.8);
+      border: 1px solid rgba(var(--accent-rgb), 0.15);
+      color: var(--text-dim);
+      width: 28px;
+      height: 24px;
+      padding: 0;
+      line-height: 1;
+      border-radius: 6px;
+      cursor: pointer;
+      opacity: 0.7;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+      z-index: 2;
+    }
+    .message.assistant .listen-btn svg { display: block; width: 16px; height: 16px; }
+    /* Copy button geometry is role-independent (2026-08-20 round 2, punto 5) —
+       same 28x24 square, same 16px glyph, on Claude's bubbles and on the owner's.
+       The .listen-btn above stays assistant-only: only Claude gets read aloud. */
+    .message .copy-btn svg { display: block; width: 16px; height: 16px; }
+    .message.assistant:hover .listen-btn { opacity: 0.9; }
+    .message.assistant .listen-btn:active {
+      opacity: 1;
+      background: rgba(var(--accent-bright-rgb), 0.2);
+      border-color: var(--accent);
+    }
+    .message.assistant .listen-btn.speaking {
+      background: rgba(var(--green-rgb), 0.15);
+      border-color: var(--green);
+      color: var(--green);
+      opacity: 1;
+    }
+
+    /* #sd69 Tasto col sole: a sinistra dell'altoparlante, stessa forma. */
+    .message.assistant .director-btn {
+      position: absolute;
+      bottom: 6px;
+      right: 80px;
+      background: rgba(14, 8, 32, 0.8);
+      border: 1px solid rgba(var(--accent-rgb), 0.15);
+      color: var(--text-dim);
+      width: 28px;
+      height: 24px;
+      padding: 0;
+      line-height: 1;
+      border-radius: 6px;
+      cursor: pointer;
+      opacity: 0.7;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+      z-index: 2;
+    }
+    .message.assistant .director-btn svg { display: block; width: 16px; height: 16px; }
+    .message.assistant:hover .director-btn { opacity: 0.9; }
+    .message.assistant .director-btn:active,
+    .message.assistant .director-btn.sending {
+      opacity: 1;
+      background: rgba(var(--accent-bright-rgb), 0.2);
+      border-color: var(--accent);
+    }
+    .message.assistant .director-btn.sent {
+      background: rgba(var(--green-rgb), 0.15);
+      border-color: var(--green);
+      color: var(--green);
+      opacity: 1;
+    }
+
+    /* COMPOSER SIZING — ONE authority (2026-08-20 round 2, punto 4).
+       This box used to be sized by TWO mechanisms at once: `field-sizing:
+       content` (the browser sizing to content) and sessioni-lista.js autoResize()
+       (an explicit inline height). Whichever ran last won, which is why the
+       height was correct after typing but wrong after a programmatic .value
+       assignment, wrong after a reload, and wrong after switching sessions.
+       `field-sizing` is now GONE — autoResize() is the only thing that sets a
+       height, and min/max-height below are the only clamps.
+
+       min-height is deliberately equal to #send-btn's height (38px) and to
+       COMPOSER_MIN in sessioni-lista.js. #input-row aligns its children to flex-end,
+       so a textarea SHORTER than the buttons gets pushed down and the single
+       line of text (or the placeholder) reads as sitting low and half-clipped.
+       Matching the button height makes the empty composer align with the row,
+       and the 8px/8px padding centres the 21px line inside it. */
+    #message-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      padding: 8px 6px;
+      color: var(--text);
+      font-size: 15px;
+      font-family: inherit;
+      resize: none;
+      min-height: 38px;
+      /* Must match COMPOSER_MAX in sessioni-lista.js autoResize(). */
+      max-height: 120px;
+      line-height: 1.4;
+      outline: none;
+    }
+    #message-input::placeholder { color: var(--text-dim); opacity: 0.45; }
+
+    /* --- Slash Command Picker --- */
+    #command-picker {
+      position: absolute;
+      bottom: 100%;
+      left: 8px;
+      right: 8px;
+      max-height: min(40vh, 260px);
+      overflow-y: auto;
+      overflow-x: hidden;
+      background: rgb(14, 10, 32);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 6px;
+      box-shadow: 0 -4px 20px rgba(0,0,0,0.6);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+      z-index: 100;
+    }
+
+    #command-picker.show {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .command-picker-header {
+      position: sticky;
+      top: 0;
+      padding: 5px 10px;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-dim);
+      background: rgb(14, 10, 32);
+      border-bottom: 1px solid var(--border);
+      z-index: 1;
+    }
+
+    .command-item {
+      padding: 6px 10px;
+      cursor: pointer;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      transition: background 0.1s ease;
+    }
+
+    .command-item:last-child { border-bottom: none; }
+    .command-item:hover, .command-item.active { background: var(--surface2); }
+
+    .command-item.active .command-name { color: var(--text); }
+
+    .command-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--accent);
+    }
+    .command-name .match { color: var(--text); font-weight: 700; }
+    .command-desc {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+

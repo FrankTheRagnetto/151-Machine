@@ -106,7 +106,7 @@ const ECCEZIONI = [
     dal: '2026-09-22',
     motivo:
       'RITIRO DELLA CLIP PER ID (startClipPolling). È la rete di salvataggio ' +
-      'che fa atterrare il testo quando la POST muore in silenzio. il proprietario smette ' +
+      'che fa atterrare il testo quando la POST muore in silenzio. Il proprietario smette ' +
       'di dettare e si mette il telefono in tasca: se questo dormisse, la presa ' +
       'resterebbe appesa fino al prossimo sblocco. FINE: `deadlineTs`, controllata ' +
       'a ogni giro, e `clipSettled` appena il testo arriva.',
@@ -124,7 +124,7 @@ const ECCEZIONI = [
     riconoscimento: /^setTimeout che si riarma \(caricaInvio\)/,
     dal: '2026-11-10',
     motivo:
-      'CARICAMENTO DEL VOCALE «INVIA MENTRE REGISTRI». il proprietario preme Invia ' +
+      'CARICAMENTO DEL VOCALE «INVIA MENTRE REGISTRI» (#q8fs). Il proprietario preme Invia ' +
       'e si mette il telefono in tasca: il caricamento deve finire anche a ' +
       'schermo spento, o il messaggio parte solo al prossimo sblocco. FINE: ' +
       'MAX = 3 tentativi (0,8s, 1,6s), poi la clip aspetta la riapertura.',
@@ -134,7 +134,7 @@ const ECCEZIONI = [
     riconoscimento: /^setTimeout che si riarma \(ritiroInvio\)/,
     dal: '2026-11-10',
     motivo:
-      'RITIRO DELL\'ESITO DEL VOCALE INVIATO: serve solo a cancellare la ' +
+      'RITIRO DELL\'ESITO DEL VOCALE INVIATO (#q8fs): serve solo a cancellare la ' +
       'copia sul telefono. FINE: `document.hidden` (a schermo spento smette ' +
       'al primo giro) e `scade` (10 minuti o 6x la durata).',
   },
@@ -148,19 +148,6 @@ const ECCEZIONI = [
       'massimo, poi tace per sempre).',
   },
   {
-    file: 'input.js',
-    riconoscimento: /^setTimeout che si riarma \(processQueue\)/,
-    dal: '2026-09-22',
-    motivo:
-      'CONSEGNA DEL MESSAGGIO GIÀ MANDATO. Riprova ogni 500ms finché ' +
-      'il socket è aperto. Parte solo con la coda piena, cioè subito dopo un ' +
-      'invio, e si ferma quando la coda è vuota. Addormentarlo vorrebbe dire ' +
-      'lasciare un messaggio non spedito in tasca al proprietario.' +
-      '  ⚠ DA RIPORTARE, non riparato qui: a differenza degli altri di questo ' +
-      'gruppo NON ha un tetto di tentativi — a server spento ribussa ogni 500ms ' +
-      'finché la pagina vive. Non è il guasto di oggi e non è stato toccato.',
-  },
-  {
     file: 'ws.js',
     riconoscimento: /^setTimeout che si riarma \(connectWebSocket\)/,
     dal: '2026-09-22',
@@ -171,7 +158,7 @@ const ECCEZIONI = [
       'batteria morta a metà giornata». E comunque ws.js non si tocca.',
   },
   {
-    file: 'ws.js',
+    file: 'riavvio.js', // #98fa: startRestartPolling è passato da ws.js a riavvio.js
     riconoscimento: /^setTimeout che si riarma \(poll\)/,
     dal: '2026-09-22',
     motivo:
@@ -462,21 +449,22 @@ check(
   /document\.hidden/.test(helperPulito) && /nascosto\s*\(\s*\)/.test(helperPulito)
 );
 // I nomi degli eventi sono STRINGHE, e il lettore le toglie: qui si guarda il
-// sorgente senza i soli commenti. Il confronto con ws.js è il punto di tutto il
+// sorgente senza i soli commenti. Il confronto con ws-ritorno.js (gli eventi di
+// risveglio, ex ws.js, #98fa) è il punto di tutto il
 // lavoro — due moduli che si svegliano su eventi diversi sarebbero di nuovo due
 // meccaniche, cioè il guasto che questa prova esiste per impedire.
 const helperSenzaProsa = (grezzi.get(HELPER_FILE) || '')
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-const wsSenzaProsa = (grezzi.get('ws.js') || '')
+const wsSenzaProsa = (grezzi.get('ws-ritorno.js') || '')
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 const RISVEGLI = ['visibilitychange', 'pageshow', 'focus', 'online', 'appStateChange', 'resume'];
 for (const ev of RISVEGLI) {
   check(
-    `[B] il battito si risveglia su '${ev}', come ws.js`,
+    `[B] il battito si risveglia su '${ev}', come ws-ritorno.js`,
     helperSenzaProsa.includes(ev),
-    `ws.js lo usa (${wsSenzaProsa.includes(ev) ? 'confermato nel sorgente' : 'NON più: allinea entrambi'})`
+    `ws-ritorno.js lo usa (${wsSenzaProsa.includes(ev) ? 'confermato nel sorgente' : 'NON più: allinea entrambi'})`
   );
 }
 check(

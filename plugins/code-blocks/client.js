@@ -108,7 +108,7 @@
       if (threshold > 0) {
         var code = pre.querySelector('code');
         var text = code ? code.textContent : pre.textContent;
-        var lineCount = (text.match(/\n/g) || []).length + 1;
+        var lineCount = text.replace(/\n$/, '').split('\n').length; // l'a-capo finale non è una riga (#k44g)
         if (lineCount > threshold) {
           pre.classList.add('collapsed');
           var expandBtn = document.createElement('button');

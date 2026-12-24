@@ -18,7 +18,6 @@ dependencies {
     implementation project(':capacitor-splash-screen')
     implementation project(':capacitor-status-bar')
     implementation project(':capawesome-capacitor-file-picker')
-    implementation project(':capgo-capacitor-native-biometric')
     implementation project(':capacitor-voice-recorder')
 
 }

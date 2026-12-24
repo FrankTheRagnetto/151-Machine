@@ -15,12 +15,12 @@
  * Quindi: una meccanica sola. Chi vuole un giro periodico che parla col server
  * lo chiede QUI, e dorme col telefono senza doverselo ricordare.
  *
- * COME SI ALLINEA A ws.js (di proposito, non per caso):
- * gli eventi di risveglio sono gli STESSI che usa ws.js (:1777-1808) —
+ * COME SI ALLINEA A ws-ritorno.js (di proposito, non per caso):
+ * gli eventi di risveglio sono gli STESSI che usa ws-ritorno.js (in fondo al file) —
  * `visibilitychange`, `pageshow`, `focus`, `online`, e il `resume` /
  * `appStateChange` di Capacitor. Se un giorno quella lista cambia lì, cambiarla
  * anche qui: sono la stessa decisione scritta due volte perché i due moduli non
- * si toccano (ws.js è oro operativo, non lo si importa da qui).
+ * si toccano (ws-ritorno.js è oro operativo, non lo si importa da qui).
  *
  * DIFFERENZA con ws.js, voluta: ws.js tiene il suo `setInterval` acceso e
  * ritorna subito quando `document.hidden` (il ping è agganciato al ciclo di vita
@@ -150,7 +150,7 @@
     };
   }
 
-  // --- Cablaggio: gli stessi eventi di ws.js:1777-1808 -----------------------
+  // --- Cablaggio: gli stessi eventi di ws-ritorno.js (wsOnResume) ----------
   try {
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) addormenta();
@@ -160,7 +160,7 @@
   try {
     // `pageshow` copre il ritorno dalla bfcache, `focus` il rientro su PC,
     // `online` il momento vero in cui la rete torna (sul telefono la radio si
-    // sveglia spesso DOPO l'app: vedi la nota in ws.js:1798-1802).
+    // sveglia spesso DOPO l'app: vedi la nota su `online` in ws-ritorno.js).
     window.addEventListener('pageshow', risveglia);
     window.addEventListener('focus', risveglia);
     window.addEventListener('online', risveglia);

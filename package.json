@@ -1,7 +1,7 @@
 {
-  "name": "the-151-machine",
+  "name": "151-terminal",
   "version": "1.1.0",
-  "description": "Self-hosted command center: your PC and its AI agent sessions, in your pocket",
+  "description": "The 151 Terminal — your PC in your pocket",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -11,22 +11,25 @@
     "test": "node tests/run-all.js",
     "test:pure": "node tests/run-all.js --pure",
     "test:list": "node tests/run-all.js --list",
+    "prova": "node tests/run-all.js --sezione",
+    "gate": "bash tools/gate.sh",
     "test:instance": "bash tools/test-istanza.sh"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.283",
-    "bcryptjs": "^3.0.3",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.354",
     "compression": "^1.8.1",
     "dotenv": "^17.4.0",
     "express": "^4.21.0",
     "msedge-tts": "^2.1.1",
     "multer": "^2.1.1",
-    "pg": "^8.20.0",
     "qrcode-terminal": "^0.12.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
-    "electron": "^31.7.7"
+    "electron": "^42.11.18"
   },
-  "license": "MIT"
+  "allowScripts": {
+    "electron": true,
+    "msedge-tts": false
+  }
 }

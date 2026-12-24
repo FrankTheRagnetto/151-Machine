@@ -1,63 +1,94 @@
 'use strict';
-// [03/11/2026] I nomi delle sessioni: «Sessions should get the name of
+// [13/12/2026 #dp13] Dal 13/12 il nome di una sessione è il suo lavoro
+// (auto-title.js); qui le squadre e i loro progetti, che il nome usa come
+// vocabolario e come ripiego quando il lavoro non è chiaro. Prima, dal 03/11:
+// [03/11/2026] I nomi delle sessioni (il proprietario): «Sessions should get the name of
 // their team and if the team has subprojects take the name of the subproject,
 // that is it.» (Prima, dal 17/10: il nome era l'«area» scelta da un elenco
 // unico, e sbagliava fra aree vicine — «Personal Cloud» per un'APK di giochi,
 // «151 TV» per la musica — o finiva in «Other» per /upgrade.)
 // Niente scritto qui a mano: si legge ogni volta dalle fonti che esistono già.
-//   - ~/.151machine/fleet/colori.json (opzionale, fail-open): le squadre e il
-//     loro nome (`prefisso`, scelto): { "squadre": { "writer": { "prefisso": "Writer" } } }.
-//   - projects/index.md: i progetti della sola sezione «## Attivi», ognuno con
-//     «Team: /<squadra>». Congelati, Completati e Archiviati non danno nomi
-//     d'area: nessun controllo li vede. Una squadra con DUE o più
-//     progetti ha sottoprogetti; con uno solo, il nome è quello della squadra.
-//     I satelliti («Shop — invoices») stanno sotto il loro progetto.
-//   - «Other» (index.md) è il nome di chi non ha una squadra.
+//   - ~/.151machine/fleet/colori.json: le squadre e il loro nome (`prefisso`,
+//     scelto dal proprietario): «Apps», «Pi», «Upgrade», «3D Printing»…
+//   - i progetti ATTIVI, con squadra e descrizione, dal lettore unico
+//     ~/.claude/hooks/_progetti.py --json (#tr7h 24/12/2026: qui si rileggeva
+//     index.md con una regex sua, e dal cambio di formato leggeva 0 progetti).
+//     Congelati, Completati e Archiviati non danno nomi d'area (il proprietario 11/11,
+//     #fhhl). Una squadra con DUE o più progetti ha sottoprogetti; con uno solo,
+//     il nome è quello della squadra. I satelliti (`madre`) non danno nomi.
+//   - la scheda della scuola: i suoi sottoprogetti sono i portali (il proprietario 17/10):
+//     «<scuola> Admin», «<scuola> Portal», «<scuola> World», «<scuola> Web».
+//   - «Other» è il nome di chi non ha una squadra.
 // Prova: tests/nomi-area.test.js.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
-// Optional: a folder with an index.md listing projects («- [Name](file.md) -- … Team: /team»).
-// Unset = no project names, sessions are named by team only (or «Other»).
-const PROJECTS_DIR = process.env.MACHINE_PROJECTS_DIR || '';
+const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects', os.homedir().replace(/[^A-Za-z0-9]/g, '-'), 'projects');
 const COLORI = path.join(os.homedir(), '.151machine', 'fleet', 'colori.json');
-const SEZIONI_VIVE = /^##\s+Attivi\b/i;
+const LETTORE = path.join(os.homedir(), '.claude', 'hooks', '_progetti.py');
+const MEMORIA_MS = 60000;
 const OTHER = 'Other';
-// Progetti che NON hanno un nome loro (decisioni di progetto, una riga ciascuna).
-// Forma: { '<progetto>': '<progetto che lo contiene>' }. Vuoto di base.
-const DENTRO = {};
+// Per id di scheda, mai per nome: i nomi cambiano.
+// Progetti che NON hanno un nome loro (decisioni del proprietario, una riga ciascuna).
+// 17/10: l'app Android della Machine è sempre «151 Machine».
+const DENTRO = { phone: '151-machine' };
 // Schede che SONO la squadra, non un suo sottoprogetto: lavoro lì = nome della squadra.
-// Other = la casella di chi non ha una squadra.
-const CASA_DELLA_SQUADRA = new Set([OTHER]);
+// game-studio = l'hub di /games; other = la casella di /overseer.
+const CASA_DELLA_SQUADRA = new Set(['game-studio', 'other']);
 
 function semplice(nome) {
   return String(nome || '').replace(/^The\s+/i, '').replace(/\s+/g, ' ').trim();
 }
 
-// [Nome](file.md) -- descrizione … Team: /squadra  →  { name, file, hint, team }
-function daIndice(testo) {
-  const out = [];
-  let viva = false;
-  for (const riga of String(testo || '').split('\n')) {
-    if (/^##\s/.test(riga)) { viva = SEZIONI_VIVE.test(riga); continue; }
-    if (!viva) continue;
-    const m = riga.match(/^-\s+\[([^\]]+)\]\(([^)]+)\)\s*(?:--\s*(.*))?$/);
-    if (!m) continue;
-    const t = (m[3] || '').match(/Team:\s*\**\/([a-z0-9-]+)/i);
-    const hint = (m[3] || '').replace(/Team:.*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 140);
-    out.push({ name: semplice(m[1]), file: m[2], hint, team: t ? t[1].toLowerCase() : null });
+// I progetti attivi dal lettore: [{ id, name, hint, team }]. Ricordati finché le due
+// liste non cambiano, e mai oltre MEMORIA_MS (stato e squadra stanno nelle schede).
+// Lettore assente o rotto ⇒ lo dice e nessun progetto; l'errore non si ricorda.
+const memoria = new Map();
+function progettiAttivi(dir) {
+  const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
+  const chiave = mtime(path.join(dir, 'index.md')) + '|' + mtime(path.join(dir, '..', 'progetti-fermi.md'));
+  const m = memoria.get(dir);
+  if (m && m.chiave === chiave && Date.now() - m.quando < MEMORIA_MS) return m.progetti;
+  try {
+    const progetti = JSON.parse(execFileSync('python3', [LETTORE, '--json'], {
+      encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PROGETTI_DIR: dir },
+    })).filter((p) => p.stato === 'ATTIVO' && !p.madre).map((p) => ({
+      id: p.id, name: semplice(p.nome), hint: String(p.descrizione || '').slice(0, 140), team: p.squadra,
+    }));
+    if (!progetti.length) console.warn('[AREA-NAMES] il lettore dei progetti non dà nessun progetto attivo:', dir);
+    memoria.set(dir, { chiave, quando: Date.now(), progetti });
+    return progetti;
+  } catch (e) {
+    console.warn('[AREA-NAMES] lettore dei progetti:', e.message);
+    return [];
   }
-  // Satellite = «<progetto> — qualcosa» dove <progetto> è già nella lista.
-  const nomi = new Set(out.map((x) => x.name.toLowerCase()));
-  return out.filter((x) => {
-    const i = x.name.indexOf(' — ');
-    return !(i > 0 && nomi.has(x.name.slice(0, i).toLowerCase()));
+}
+
+// I siti della scheda della scuola: le chiavi da «apps/{admin,portal,mondo,web}», la
+// descrizione da «admin = … · portal = … (famiglie…) · mondo = … (<scuola> World)».
+function portali(testo, prefisso) {
+  const t = String(testo || '');
+  const chiavi = ((t.match(/apps\/\{([a-z,\s]+)\}/i) || [])[1] || '').split(',').map((k) => k.trim()).filter(Boolean);
+  if (!chiavi.length) return [];
+  const pezzi = t.split('\n').flatMap((r) => r.replace(/^[-\s]+/, '').split(/\s+·\s+/));
+  const conPrefisso = new RegExp(String(prefisso).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+\\w+');
+  return chiavi.map((k) => {
+    const p = pezzi.find((x) => new RegExp('^`?' + k + '`?\\s*=').test(x)) || '';
+    const m = p.match(/=\s*([^\s(]+)\s*(?:\(([^)]*)\))?/);
+    const proprio = m && m[2] ? m[2].match(conPrefisso) : null;
+    const nome = proprio ? proprio[0] : prefisso + ' ' + k.charAt(0).toUpperCase() + k.slice(1);
+    return { name: nome, hint: m ? (m[1] + (m[2] ? ' (' + m[2] + ')' : '')).slice(0, 140) : k };
   });
 }
 
+// La scheda di un progetto; assente = vuota, senza rumore (non tutti i progetti ne hanno una).
+function scheda(dir, id) {
+  try { return fs.readFileSync(path.join(dir, id + '.md'), 'utf8'); } catch { return ''; }
+}
+
 function leggi(p, cosa) {
-  if (!p || p === 'index.md') return '';
   try { return fs.readFileSync(p, 'utf8'); }
   catch (e) { console.warn(`[AREA-NAMES] ${cosa} non leggibile:`, e.message); return ''; }
 }
@@ -66,7 +97,7 @@ function leggi(p, cosa) {
 function loadTeams(dir = PROJECTS_DIR, coloriPath = COLORI) {
   let squadre = {};
   try { squadre = JSON.parse(leggi(coloriPath, 'colori.json') || '{}').squadre || {}; } catch { squadre = {}; }
-  const progetti = dir ? daIndice(leggi(path.join(dir, 'index.md'), 'index.md')) : [];
+  const progetti = progettiAttivi(dir);
 
   const teams = new Map();
   const squadra = (id) => {
@@ -79,29 +110,34 @@ function loadTeams(dir = PROJECTS_DIR, coloriPath = COLORI) {
   for (const id of Object.keys(squadre)) squadra(id);
 
   const dentro = [];
+  const perId = new Map();
   for (const p of progetti) {
     if (!p.team) continue;
-    if (DENTRO[p.name]) { dentro.push(p); continue; }
+    if (DENTRO[p.id]) { dentro.push(p); continue; }
     const t = squadra(p.team);
-    if (CASA_DELLA_SQUADRA.has(p.name)) continue;
-    t.subprojects.push({ name: p.name, hint: p.hint });
+    if (CASA_DELLA_SQUADRA.has(p.id)) continue;
+    const siti = portali(scheda(dir, p.id), t.name);
+    if (siti.length) { t.subprojects.push(...siti); continue; }
+    const s = { name: p.name, hint: p.hint };
+    perId.set(p.id, s);
+    t.subprojects.push(s);
   }
   for (const p of dentro) {
-    const casa = [...teams.values()].flatMap((t) => t.subprojects).find((x) => x.name === DENTRO[p.name]);
+    const casa = perId.get(DENTRO[p.id]);
     if (casa) casa.hint = (casa.hint ? casa.hint + '; ' : '') + 'also ' + p.name + ': ' + p.hint.slice(0, 80);
   }
   for (const t of teams.values()) {
     const visti = new Set();
     t.subprojects = t.subprojects.filter((s) => s.name && !visti.has(s.name.toLowerCase()) && visti.add(s.name.toLowerCase()));
     // Un progetto solo non è un sottoprogetto: il nome resta quello della squadra,
-    // ma la sua descrizione dice di cosa si occupa.
+    // ma la sua descrizione dice di cosa si occupa (Pi = «The 151 TV: la TV di casa…»).
     if (t.subprojects.length === 1) t.hint = t.subprojects[0].name + ': ' + t.subprojects[0].hint;
     if (t.subprojects.length < 2) t.subprojects = [];
   }
   return [...teams.values()];
 }
 
-// «/apps …», «read X /writer», «AGENT: /review …» → la squadra. Il primo comando che
+// «/apps …», «read X /dj», «AGENTE: /hack …» → la squadra. Il primo comando che
 // è una squadra vera; un percorso (/home/…) non lo è.
 function teamDaComando(testo, teams) {
   const ids = new Set((teams || []).map((t) => t.id));
@@ -115,23 +151,4 @@ function teamDaComando(testo, teams) {
   return null;
 }
 
-// La risposta del modello → uno dei nomi permessi, scritto come nella lista, o null.
-function matchName(raw, nomi) {
-  const pulisci = (s) => String(s || '').toLowerCase().replace(/^the\s+/, '').replace(/[`"'«»*.]/g, '').replace(/\s+/g, ' ').trim();
-  const r = pulisci(String(raw || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean));
-  if (!r) return null;
-  const n = (nomi || []).find((x) => pulisci(x) === r);
-  if (n) return n;
-  const alias = Object.keys(DENTRO).find((k) => pulisci(k) === r);
-  return alias && (nomi || []).includes(DENTRO[alias]) ? DENTRO[alias] : null;
-}
-
-// Tutti i nomi che una sessione può avere (squadre e sottoprogetti), per il caso
-// senza comando: il modello sceglie fra questi.
-function tuttiINomi(teams) {
-  const out = [];
-  for (const t of teams || []) { out.push(t.name); for (const s of t.subprojects) out.push(s.name); }
-  return [...new Set(out)];
-}
-
-module.exports = { loadTeams, teamDaComando, matchName, tuttiINomi, daIndice, OTHER, DENTRO, PROJECTS_DIR };
+module.exports = { loadTeams, teamDaComando, portali, OTHER, PROJECTS_DIR, LETTORE };

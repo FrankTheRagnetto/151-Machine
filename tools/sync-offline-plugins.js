@@ -83,7 +83,7 @@ if (process.argv.includes('--android')) {
   fs.rmSync(dest, { recursive: true, force: true });
   fs.mkdirSync(dest, { recursive: true });
   // [2026-10-12] Solo gli id elencati in offline-plugins.json, non l'intera
-  // public/plugins: lì restano cartelle di plugin tolti (portali, entertainment…)
+  // public/plugins: lì restano cartelle di plugin tolti (quelli della scuola, entertainment…)
   // che nessuno cancella, e finivano dentro l'APK.
   const elencati = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')).map((p) => p.id);
   let messi = 0;

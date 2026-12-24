@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// [17/10/2026] il proprietario: il riavvio della Machine diventa una voce in fondo al
+// [17/10/2026] Il proprietario: il riavvio della Machine diventa una voce in fondo al
 // pannello dei plugin, «Restart machine»: la tocchi, chiede «sei sicuro?» come
 // oggi, riavvia — per la STESSA strada sicura di prima (POST
 // /api/ecosystem-restart → tools/deploy.sh --force sul server). Prima stava
@@ -8,6 +8,7 @@
 // Prova pura: il codice vero di ui.js e sessions.js in una sandbox vm.
 const fs = require('fs');
 const path = require('path');
+const { cssPagina, jsPagina } = require('./fixtures/sorgenti'); // #98fa: CSS e JS della pagina, in ordine
 const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
@@ -17,7 +18,7 @@ const ok = (c, n) => { if (c) { pass++; console.log('  ok   ' + n); } else { fai
 const blocco = (n, fn) => Promise.resolve().then(fn).catch((e) => { fail++; console.log('  FAIL ' + n + ' — lancia: ' + e.message); });
 
 const ui = rd('public/js/ui.js');
-const ses = rd('public/js/sessions.js');
+const ses = jsPagina();
 const html = rd('public/index.html');
 const core = rd('public/js/core.js');
 const tra = (src, da, a) => { const i = src.indexOf(da); if (i < 0) return ''; const j = src.indexOf(a, i); return j < 0 ? '' : src.slice(i, j + a.length); };
@@ -72,15 +73,15 @@ const tra = (src, da, a) => { const i = src.indexOf(da); if (i < 0) return ''; c
     ok(si.chiamate[0] === 'POST /ecosystem-restart' && si.chiamate[1] === 'overlay', 'C. risposta sì → POST /ecosystem-restart e schermata di riavvio');
   });
 
-  // ---- D: la freccina in alto non c'è più ----
+  // ---- D: la freccina in alto non c'è più (il proprietario 17/10: «non so a cosa serva») ----
   await blocco('D', () => {
-    const css = rd('public/css/main.css');
-    const ws = rd('public/js/ws.js');
+    const css = cssPagina();
+    const ws = require('./fixtures/sorgenti').jsPagina(); // #98fa: tutto il JS della pagina (ex ws.js è in cinque file)
     const sw = rd('public/sw.js');
     ok(!/id="retitle-btn"/.test(html), 'D. index.html: niente freccina in alto');
     ok(!/retitle|_retitleHardReload|_raceTimeout/i.test(ses), 'D. sessions.js: niente codice della freccina');
-    ok(!/#retitle-btn|retitleSpin/.test(css), 'D. main.css: niente stile della freccina');
-    ok(!/finishRetitle/.test(ws), 'D. ws.js: niente richiamo alla freccina');
+    ok(!/#retitle-btn|retitleSpin/.test(css), 'D. CSS della pagina: niente stile della freccina');
+    ok(!/finishRetitle/.test(ws), 'D. JS della pagina (ex ws.js compreso): niente richiamo alla freccina');
     ok(!/type === 'CLEAR'/.test(sw), 'D. sw.js: niente messaggio CLEAR (lo mandava solo la freccina)');
   });
 

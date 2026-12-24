@@ -1,5 +1,5 @@
 'use strict';
-// Sudo dal telefono («I cannot run commands from here that
+// Sudo dal telefono (il proprietario, 07/11/2026: «I cannot run commands from here that
 // require my sudo password. I'd like to insert it from the app»).
 //
 // Il giro, in quattro passi:
@@ -11,7 +11,7 @@
 //      viene dal PC, non da una pagina web, e il padre di chi bussa è il
 //      sudo vero (uid effettivo 0): vedi chiamanteVero qui sotto.
 //   3. Ogni schermo collegato riceve {type:'sudo_chiede'} e mostra la casella
-//      (public/js/sudo-telefono.js). il proprietario scrive la password o annulla:
+//      (public/js/sudo-telefono.js). Il proprietario scrive la password o annulla:
 //      POST /api/sudo/rispondi, con il gettone (JWT) come ogni rotta.
 //   4. La password torna all'aiutante in risposta al passo 2, e da lì a sudo.
 //
@@ -176,4 +176,4 @@ function createSudoTelefono({ getWss, isTokenValid, isLoopback, titoloDi = () =>
   return { chiedi, rispondi, alCollegamento, _aperte: aperte };
 }
 
-module.exports = { createSudoTelefono, chiamanteVero, ATTESA_MS };
+module.exports = { createSudoTelefono, chiamanteVero, daPagina, ATTESA_MS };

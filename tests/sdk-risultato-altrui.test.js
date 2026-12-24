@@ -1,5 +1,5 @@
 'use strict';
-// [08/11/2026] — «dopo un !comando la chat si rompe».
+// [08/11/2026] #k4vq — «dopo un !comando la chat si rompe» (il proprietario, dal telefono).
 // Una bolla di Claude VUOTA, e la risposta vera subito dopo come turno a parte.
 // Causa misurata (pm2-out.log 12:56:01 e 12:57:48, storia delle sessioni
 // 2f5e629a ed e33f05f0 con `assistant ''`): il turno aperto si chiudeva sul
@@ -143,6 +143,54 @@ function parteD() {
     route(s, { type: 'result', subtype: 'success', num_turns: 0, result: '' });
     check(t._closed, '(D) turno senza uuid: il result chiude come prima');
   }
+  parteE();
+}
+
+// (E) #mw01 — «Decomp» 01/12 21:58: il proprietario scrive mentre un turno SPONTANEO usa
+// uno strumento. Sequenza VERA (sonda /tmp/mw01-probe/probe2.mjs, SDK 0.3.283):
+// coda del turno fermato SENZA eco, result error_during_execution senza eco,
+// poi init e la risposta a B con la sua eco.
+function parteE() {
+  const s = fakeSession();
+  spontanei = 0;
+  const a = new SdkTurnProc(s); a._unsolicited = true; s.activeTurn = a; // turno spontaneo, senza uuid
+  s.interrupt = () => {};
+  route(s, { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_A', name: 'Bash', input: {} }] } });
+  a.kill(); // ws-handler: «auto-stopping before injection» (interrupt)
+  const b = apri(s);
+  const UB = b.turn._uuid;
+  route(s, { type: 'system', subtype: 'task_started', task_id: 'b05nx7376' });
+  route(s, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_A', content: "The user doesn't want to proceed with this tool use.", is_error: true }] } });
+  route(s, { type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+  route(s, { type: 'system', subtype: 'task_notification', task_id: 'b05nx7376', status: 'stopped' });
+  route(s, { type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 3, result: '' });
+  check(!b.turn._closed, '(E) il result interrotto del turno spontaneo NON chiude il messaggio del proprietario');
+  route(s, { type: 'system', subtype: 'init', session_id: 'x', model: 'm' });
+  route(s, { type: 'stream_event', event: { type: 'message_start' }, user_message_uuid: UB, user_message_uuids: [UB] });
+  route(s, { type: 'assistant', user_message_uuid: UB, message: { content: [{ type: 'thinking', thinking: 'x' }] } });
+  route(s, { type: 'assistant', message: { content: [{ type: 'text', text: 'Idea saved.' }] } });
+  route(s, { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_B', name: 'Bash', input: {} }] } });
+  route(s, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_B', content: 'ok' }] } });
+  route(s, { type: 'result', subtype: 'success', num_turns: 2, result: 'Idea saved.', user_message_uuid: UB, user_message_uuids: [UB] });
+  check(b.turn._closed, '(E) il messaggio del proprietario si chiude sul SUO result');
+  check(spontanei === 0, '(E) nessun turno spontaneo: testo e strumento restano nella stessa bolla');
+  setImmediate(() => {
+    const L = b.lines;
+    const coda = L.some((l) => l.type === 'user' && JSON.stringify(l).indexOf('toolu_A') >= 0);
+    check(!coda, '(E) la coda del turno fermato non arriva al tubo del messaggio nuovo');
+    check(L.some((l) => l.type === 'user' && JSON.stringify(l).indexOf('toolu_B') >= 0), '(E) il risultato del SUO strumento arriva');
+    const results = L.filter((l) => l.type === 'result');
+    check(results.length === 1 && results[0].result === 'Idea saved.', '(E) un result solo, quello con la risposta');
+    // Errore vero senza eco, senza fermata prima: chiude ancora (mai appeso).
+    const s2 = fakeSession();
+    const c = apri(s2);
+    route(s2, { type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0, result: '' });
+    check(c.turn._closed, '(E) senza fermata prima, un errore senza eco chiude come sempre');
+    fine();
+  });
+}
+
+function fine() {
   if (falliti.length) {
     console.error(`sdk-risultato-altrui: ${falliti.length} FALLITI, ${ok} OK`);
     process.exit(1);

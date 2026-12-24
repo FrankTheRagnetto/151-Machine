@@ -1,4 +1,4 @@
-/* The 151 Machine — schermo-spento.js (10/11/2026, batteria )
+/* The 151 Machine — schermo-spento.js (10/11/2026, batteria #txf3)
  *
  * Il telefono in tasca non riceve i pezzi della risposta.
  *
@@ -40,8 +40,11 @@
 'use strict';
 
 // Tutti i tipi registrati da stream-log (LOGGABLE) tranne i terminali.
+// [26/11/2026 #sy7c] `redo` è registrato (stream-log.js): trattenuto anche lui,
+// o il telefono al buio vedrebbe un numero più alto dei delta saltati (punto 2).
+// [01/12/2026 #mw01] `fold_split` (il già scritto chiuso sopra il messaggio del proprietario): idem.
 const SOLO_A_SCHERMO = new Set([
-  'delta', 'thinking', 'thinking_start',
+  'delta', 'thinking', 'thinking_start', 'redo', 'fold_split',
   'tool_start', 'tool_use', 'tool_progress', 'tool_done',
   'status', 'model_info',
 ]);

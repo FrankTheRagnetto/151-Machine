@@ -475,5 +475,4 @@ module.exports = {
   // Test hook: read-only accessor so integration tests can assert zero calls
   // when USE_SESSION_HOST is unset.
   _getCallCount: () => _callCount,
-  _resetCallCount: () => { _callCount = 0; },
 };

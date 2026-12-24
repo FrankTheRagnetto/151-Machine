@@ -1,5 +1,5 @@
 'use strict';
-// [10/11/2026 ] Dettatura, «Invia mentre registri»: il vocale si
+// [10/11/2026 #q8fs] Dettatura, «Invia mentre registri» (il proprietario): il vocale si
 // trascrive e parte da solo nella sessione dove la presa è cominciata, anche
 // se il proprietario è già uscito dalla sessione o ha chiuso l'app.
 //
@@ -25,6 +25,30 @@ function unisci(prefisso, testo) {
   return a || b;
 }
 
+// [24/11/2026 #x85t] Gli allegati (screenshot) viaggiano col vocale: il
+// telefono li carica prima (POST /api/attachments/pezzo) e manda qui i riferimenti.
+// Si accettano solo file dentro la cartella degli allegati del PC.
+function allegatiSicuri(grezzo, cartella) {
+  let lista = grezzo;
+  if (typeof lista === 'string') { try { lista = JSON.parse(lista); } catch (e) { return []; } }
+  if (!Array.isArray(lista) || !cartella) return [];
+  const path = require('path');
+  const base = path.resolve(cartella) + path.sep;
+  const out = [];
+  for (const a of lista.slice(0, 20)) {
+    if (!a || typeof a.path !== 'string') continue;
+    const assoluto = path.resolve(a.path);
+    if (!assoluto.startsWith(base)) continue;
+    out.push({
+      path: assoluto,
+      name: typeof a.name === 'string' ? a.name.slice(0, 255) : path.basename(assoluto),
+      mime: typeof a.mime === 'string' ? a.mime.slice(0, 100) : '',
+      size: Number.isFinite(a.size) ? a.size : undefined,
+    });
+  }
+  return out;
+}
+
 function createInvioDettatura(deps) {
   const {
     trascrivi,         // async (file, lingua) => { ok, text, error }
@@ -39,11 +63,12 @@ function createInvioDettatura(deps) {
 
   const inVolo = new Map(); // clipId → Promise del lavoro
 
-  function manda(clipId, sessionId, prefisso, testo) {
+  function manda(clipId, sessionId, prefisso, testo, allegati) {
     const contenuto = unisci(prefisso, testo);
-    if (!contenuto) { log('invia clipId=' + clipId + ' testo vuoto: niente da mandare'); return 'vuoto'; }
-    const esito = consegna(sessionId, contenuto, nonceDi(clipId));
-    log('invia clipId=' + clipId + ' sessione=' + String(sessionId).slice(0, 8) + ' esito=' + esito + ' chars=' + contenuto.length);
+    const att = Array.isArray(allegati) ? allegati : [];
+    if (!contenuto && !att.length) { log('invia clipId=' + clipId + ' testo vuoto: niente da mandare'); return 'vuoto'; }
+    const esito = consegna(sessionId, contenuto, nonceDi(clipId), att);
+    log('invia clipId=' + clipId + ' sessione=' + String(sessionId).slice(0, 8) + ' esito=' + esito + ' chars=' + contenuto.length + ' allegati=' + att.length);
     return esito;
   }
 
@@ -51,7 +76,8 @@ function createInvioDettatura(deps) {
   //   { stato: 'accettata', fine }  → whisper parte adesso
   //   { stato: 'in-volo', fine }    → la stessa clip sta già girando
   //   { stato: 'fatta', esito }     → trascritta prima: si (ri)manda, il nonce ferma il doppione
-  function accetta({ clipId, sessionId, prefisso, file, lingua }) {
+  function accetta({ clipId, sessionId, prefisso, file, lingua, allegati }) {
+    allegati = Array.isArray(allegati) ? allegati : [];
     if (inVolo.has(clipId)) {
       rimuovi(file);
       return { stato: 'in-volo', fine: inVolo.get(clipId) };
@@ -59,7 +85,8 @@ function createInvioDettatura(deps) {
     const fatta = leggiRisultato(clipId);
     if (fatta) {
       rimuovi(file);
-      const esito = manda(clipId, sessionId, fatta.prefisso != null ? fatta.prefisso : prefisso, fatta.text);
+      const esito = manda(clipId, sessionId, fatta.prefisso != null ? fatta.prefisso : prefisso, fatta.text,
+        Array.isArray(fatta.allegati) ? fatta.allegati : allegati);
       return { stato: 'fatta', esito };
     }
     prontezza.beginTranscribe();
@@ -73,8 +100,8 @@ function createInvioDettatura(deps) {
         }
         // Prima il messaggio, poi il risultato: se il server cade nel mezzo, il
         // telefono non vede «fatta» e ricarica la clip; il nonce ferma il doppione.
-        const esito = manda(clipId, sessionId, prefisso, r.text || '');
-        scriviRisultato(clipId, r.text || '', { sessionId, prefisso: prefisso || '', esito });
+        const esito = manda(clipId, sessionId, prefisso, r.text || '', allegati);
+        scriviRisultato(clipId, r.text || '', { sessionId, prefisso: prefisso || '', allegati, esito });
         rimuovi(file);
         return esito;
       } catch (e) {
@@ -93,4 +120,4 @@ function createInvioDettatura(deps) {
   return { accetta, inVolo: (id) => inVolo.has(id) };
 }
 
-module.exports = { createInvioDettatura, unisci, nonceDi };
+module.exports = { createInvioDettatura, unisci, nonceDi, allegatiSicuri };

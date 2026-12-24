@@ -1,6 +1,6 @@
 'use strict';
-// [08/11/2026] — «per la prima volta da mesi un vocale non si è trascritto»
-//. Causa misurata: alle 13:10:00 la sessione Manga (e47f2467)
+// [08/11/2026] #w7tr — «per la prima volta da mesi un vocale non si è trascritto»
+// (il proprietario, 13:44). Causa misurata: alle 13:10:00 la sessione Manga (e47f2467)
 // lancia un OCR con 16 tesseract in parallelo (load average 66 su 16 core),
 // tutti a nice 0 come whisper-stt, che gira SOLO su CPU (WHISPER_FORCE_CPU).
 // whisper: un vocale di 45 s da ~2 s a 390 s (13:10:48→13:17:18); quello di

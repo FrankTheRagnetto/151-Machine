@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// [12/11/2026 ] «Messaggi del proprietario persi in silenzio.» Trovato in lettura:
+// [12/11/2026 #2nsy] «Messaggi del proprietario persi in silenzio.» Trovato in lettura:
 //   1. core.js redeliverPending: a window.streaming vero cancellava TUTTO l'outbox
 //      («il server l'ha ricevuto» — falso se il server faceva un altro turno);
 //      rimandava solo il primo e cancellava gli altri; oltre 1 h buttava senza traccia.
@@ -41,7 +41,7 @@ function blocco(src, marker, from) {
 const funzione = (src, nome) => blocco(src, 'function ' + nome + '(');
 
 const core = leggi('public/js/core.js');
-const wsSrc = leggi('public/js/ws.js');
+const wsSrc = require('./fixtures/sorgenti').wsConRami() /* #98fa: ws.js e i suoi rami */;
 
 // ── Contesto finto del telefono ─────────────────────────────────────────────
 function telefono() {
@@ -62,13 +62,13 @@ function telefono() {
     ws: { readyState: 1, send: (x) => inviati.push(JSON.parse(x)) },
     syncBeacon: (tag, data) => beacon.push({ tag, data }),
     markNonceRendered() { return true; },
-    updateStatusDot() {}, hideActivity() {}, showThinkingState() {},
+    segnaStatoSessione() {}, hideActivity() {}, showThinkingState() {},
     clearLiveStreamState() {}, markLastUserStatus() {}, _resolveSyncWaiters() {},
     showToast() {}, humanizeError: (m) => m, appendMessage() {}, finalizeStreamingMessage() {},
   };
   ctx.window = ctx;
   ctx.setStreamingState = (b) => { ctx.streaming = b; if (!b) { ctx.streamingText = ''; ctx.thinkingText = ''; } };
-  ctx.updateStatusDot = () => {};
+  ctx.segnaStatoSessione = () => {};
   vm.createContext(ctx);
   const nomi = ['generateNonce', 'getPendingMessages', 'savePendingMessage', 'clearPendingMessages',
     'getPendingForSession', '_writePending', 'removePendingByNonce', 'forgetPendingInHistory',
@@ -79,7 +79,7 @@ function telefono() {
   vm.runInContext(codice, ctx);
   // I rami veri di ws.js, eseguiti come gestore di un messaggio.
   const rami = ['ack', 'sync', 'error'].map((t) => blocco(wsSrc, `if (msg.type === '${t}') {`)).join('\n');
-  vm.runInContext('var knownServerBoot = null, knownBuildHash = null, inRestartMode = false, _recentRestart = false;\n'
+  vm.runInContext('var knownServerBoot = null, inRestartMode = false, _recentRestart = false;\n'
     + 'window.__arriva = function (msg) {\n' + rami + '\n};', ctx);
   const outbox = () => JSON.parse(store['claude-pending-messages'] || '[]');
   return { ctx, inviati, beacon, outbox, arriva: (m) => ctx.__arriva(m) };

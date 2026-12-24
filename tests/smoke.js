@@ -16,14 +16,19 @@ let passed = 0;
 let failed = 0;
 const failures = [];
 
+// Il segreto dei gettoni: dal .env dell'istanza (SMOKE_ENV_FILE) o del repo. Una
+// copia appena clonata non ne ha: null, e il gettone si chiede a /api/login
+// (da loopback non vuole parola), come fa la pagina.
 function loadJwtSecret() {
-  const envPath = process.env.SMOKE_ENV_FILE || path.join(__dirname, '..', '.env');
-  const lines = fs.readFileSync(envPath, 'utf-8').split('\n');
-  for (const line of lines) {
-    const m = line.match(/^JWT_SECRET=(.+)$/);
-    if (m) return m[1].trim();
+  for (const envPath of [process.env.SMOKE_ENV_FILE, path.join(__dirname, '..', '.env')]) {
+    let lines;
+    try { lines = fs.readFileSync(envPath, 'utf-8').split('\n'); } catch (_) { continue; }
+    for (const line of lines) {
+      const m = line.match(/^JWT_SECRET=(.+)$/);
+      if (m) return m[1].trim();
+    }
   }
-  throw new Error('JWT_SECRET not found in .env');
+  return null;
 }
 
 function createTestToken() {
@@ -138,7 +143,13 @@ async function run() {
   // Bootstrap
   try {
     jwtSecret = loadJwtSecret();
-    authToken = createTestToken();
+    if (jwtSecret) authToken = createTestToken();
+    else {
+      const r = await request('POST', '/api/login', {});
+      if (r.status !== 200 || !r.body || typeof r.body.token !== 'string') throw new Error(`no JWT_SECRET in .env and /api/login gave ${r.status}`);
+      authToken = r.body.token;
+      console.log('(no JWT_SECRET in .env: token taken from /api/login)');
+    }
   } catch (err) {
     console.log(`FATAL: ${err.message}`);
     process.exit(1);
@@ -190,7 +201,7 @@ async function run() {
 
   // --- Auth ---
 
-  // [12/11/2026] Prima: «rejects wrong password» (401). La parola non
+  // [12/11/2026, #56p7] Prima: «rejects wrong password» (401). La parola non
   // esiste più: da loopback (questo smoke bussa a 127.0.0.1) il gettone si dà
   // senza chiedere niente, e deve funzionare davvero. Il rifiuto di chi è fuori
   // dal Tailscale lo prova tests/solo-tailnet.test.js (indirizzo LAN → 403).
@@ -207,7 +218,16 @@ async function run() {
     assert(r.status === 401 || r.status === 403, `expected 401/403, got ${r.status}`);
   });
 
-  // The old relay header (x-relay-secret) opens nothing.
+  // [2026-10-16] Nessun proxy rimasto: il pannello del Raspberry (/apps/raspberry/)
+  // è uscito col bottone «pi» (il proprietario: il Pi si stacca), dopo i portali della scuola (12/10).
+  for (const slug of ['raspberry', 'portal', 'anything']) {
+    await test(`/apps/${slug}/ non piu' servito dalla Machine (token valido)`, async () => {
+      const r = await request('GET', `/apps/${slug}/dashboard`, undefined, authToken);
+      assert(r.status === 404, `expected 404, got ${r.status} — un proxy verso ${slug} e' ancora montato?`);
+    });
+  }
+
+  // 12/10/2026: la chiave del Raspberry (x-relay-secret) non apre più niente.
   await test('La chiave del vecchio relay non apre le API', async () => {
     let chiave = '';
     try { const l = fs.readFileSync(path.join(__dirname, '..', '.env'), 'utf-8').split('\n').find((x) => x.startsWith('RELAY_SECRET=')); chiave = l ? l.slice(13).trim().replace(/^["']|["']$/g, '') : ''; } catch (_) {}
@@ -264,12 +284,22 @@ async function run() {
     assert(Array.isArray(r.body), 'expected array');
   });
 
+  // Posti del giorno (#a2ma): la rotta è servita e sta dietro il gettone.
+  // Solo dati rotti: un 400 non scrive niente sulla Box.
+  await test('POST /api/posti: senza gettone 401, dati rotti 400', async () => {
+    const senza = await request('POST', '/api/posti', { quando: 'x' });
+    assert(senza.status === 401, `senza gettone: ${senza.status}`);
+    const rotto = await request('POST', '/api/posti', { quando: 'ieri', lat: 'x', lon: 1 }, authToken);
+    assert(rotto.status === 400, `dati rotti: ${rotto.status}`);
+  });
+
   await test('Expired JWT is rejected', async () => {
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
     const body = Buffer.from(JSON.stringify({
       role: 'owner', iat: Date.now() - 100000, exp: Date.now() - 50000,
     })).toString('base64url');
-    const sig = crypto.createHmac('sha256', jwtSecret)
+    // senza il segreto vero la firma è di un'altra chiave: rifiutato lo stesso
+    const sig = crypto.createHmac('sha256', jwtSecret || crypto.randomBytes(32).toString('hex'))
       .update(header + '.' + body).digest('base64url');
     const expired = header + '.' + body + '.' + sig;
     const r = await request('GET', '/api/sessions', null, expired);
@@ -419,6 +449,22 @@ async function run() {
   });
 
   // --- Edge cases ---
+
+  // Voce unica (il proprietario 22/11/2026, #en1v «solo inglese»): una frase italiana e
+  // una inglese escono entrambe con Ryan. Edge irraggiungibile (500 «Edge TTS
+  // failed») non dice niente sulla voce: lo si scrive, non si finge un verde.
+  for (const [nome, frase] of [['italiana', 'Ciao Ada, perché la prova è già pronta? Ecco cosa manca.'],
+                               ['inglese', 'The voice of the Machine speaks English only.']]) {
+    await test(`POST /api/tts frase ${nome} → en-GB-RyanNeural`, async () => {
+      const r = await request('POST', '/api/tts', { text: frase }, authToken);
+      if (r.status === 500 && /Edge TTS failed/.test(JSON.stringify(r.body))) {
+        console.log(`        (nota: Edge TTS irraggiungibile, voce non sentita: ${JSON.stringify(r.body).slice(0, 120)})`);
+        return;
+      }
+      assert(r.status === 200, `status ${r.status}, body: ${JSON.stringify(r.body).slice(0, 200)}`);
+      assert(r.headers['x-tts-voice'] === 'en-GB-RyanNeural', `voce ${r.headers['x-tts-voice']}`);
+    });
+  }
 
   await test('PATCH nonexistent session returns 404', async () => {
     const r = await request('PATCH', '/api/sessions/00000000-0000-0000-0000-000000000000', { title: 'x' }, authToken);

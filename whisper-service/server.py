@@ -17,7 +17,6 @@ Protocol (per-connection):
     {"type": "error",   "message": "..."}
 """
 import asyncio
-import io
 import json
 import logging
 import os
@@ -42,15 +41,13 @@ try:
 except Exception:
     pass
 
-LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
-os.makedirs(LOG_DIR, exist_ok=True)
+# [13/12/2026, #cc13] Solo stdout: pm2 lo scrive e lo ruota (pm2-logrotate).
+# Il FileHandler su logs/whisper-service.log lo scriveva una seconda volta,
+# senza rotazione (28 MB da maggio).
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler(os.path.join(LOG_DIR, "whisper-service.log"), encoding="utf-8"),
-    ],
+    handlers=[logging.StreamHandler(sys.stdout)],
 )
 log = logging.getLogger("whisper-stt")
 
@@ -149,38 +146,34 @@ STABLE_PASSES_TO_COMMIT = 2
 
 # =====================================================================
 # DETTATURA MISTA IT/EN (2026-08-22)
-# Chi detta parla italiano con dentro termini inglesi di dominio. La lingua NON va
+# Il proprietario parla italiano con dentro termini inglesi di dominio. La lingua NON va
 # mai forzata (language resta auto): l'initial_prompt non forza una lingua, dà
 # solo al decoder un contesto in cui italiano e inglese tecnico convivono e in
 # cui i nomi propri ricorrenti esistono già.
-# Misurato su 9 min di parlato reale (3 slice da 180s), punteggio = termini di
-# dominio corretti meno storpiature:
+# Misurato su 9 min di parlato reale del proprietario (3 slice da 180s, script
+# /tmp/whisper-ab/run.py), punteggio = termini di dominio corretti meno storpiature:
 #   small  senza prompt (config live oggi)  -16
 #   small  con prompt                        -8
 #   medium senza prompt                      +2
 #   medium con prompt                        +5
 #   large-v3 senza prompt                   +17  ma 3067MB di picco (sopra il
 #                                                guardiano 3G) e 0.74x realtime
-# Le parole ricorrenti le sceglie chi usa l'app: «dictationWords» del file delle
-# squadre (~/.151machine/squadre.json, o env MACHINE_SQUADRE; vedi
-# server/squadre.js). File assente o rotto = nessuna parola (fail-open).
 # =====================================================================
-def _dictation_words() -> str:
-    p = os.environ.get("MACHINE_SQUADRE") or os.path.join(
-        os.path.expanduser("~"), ".151machine", "squadre.json")
+def _parole_mie():
+    """Le parole proprie di chi detta (nomi di progetti, sigle): una riga, separate da virgole."""
     try:
-        with open(p, encoding="utf-8") as f:
-            d = json.load(f)
-        w = d.get("dictationWords") if isinstance(d, dict) else None
-        return w.strip()[:2000] if isinstance(w, str) else ""
-    except Exception:
+        with open(os.path.expanduser("~/.151machine/dettatura-parole.txt"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
         return ""
 
 
-_DICTATION_WORDS = _dictation_words()
+_MIE = _parole_mie()
 DICTATION_PROMPT = os.environ.get("WHISPER_PROMPT") or (
-    "Sto dettando appunti di lavoro in italiano, con dentro parole inglesi tecniche."
-    + (" Termini ricorrenti: " + _DICTATION_WORDS + "." if _DICTATION_WORDS else "")
+    "Sto dettando appunti di lavoro in italiano, con dentro parole inglesi tecniche. "
+    "Termini ricorrenti: 151 Machine, " + (_MIE + ", " if _MIE else "") + "Obsidian, Raspberry, deploy, "
+    "commit, branch, backup, plugin, server, session, whisper, dictation, prompt, "
+    "Godot, Blender, Groupage, playlist, Director, Council, laptop, hard disk."
 )
 # SPENTO di default, e il motivo è misurato, non teorico: l'initial_prompt alza
 # sì i termini di dominio, ma sbilancia la PRIMA finestra di decodifica e si
@@ -367,10 +360,6 @@ def decode_container_to_pcm(blob: bytes, fmt_hint: str = "") -> np.ndarray:
             try: os.unlink(tmp_path)
             except Exception: pass
 
-
-# Back-compat shim
-def decode_webm_to_pcm(webm_bytes: bytes) -> np.ndarray:
-    return decode_container_to_pcm(webm_bytes, "")
 
 
 def pcm16_bytes_to_float32(buf: bytes) -> np.ndarray:

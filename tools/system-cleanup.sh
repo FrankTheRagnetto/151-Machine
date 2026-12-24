@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/system-cleanup.sh — MECHANICAL system junk cleaner (no AI, forever).
 # =============================================================================
-# the owner's rule: delete ONLY real junk — never something that would
+# The owner's rule (14/10/2026): delete ONLY real junk — never something that would
 # just be downloaded or rebuilt again by itself. So:
 #   - thumbnails: NOT deleted (they rebuild themselves at the next folder view);
 #   - trash: NEVER touched, not even measured as "to clean";
@@ -18,7 +18,7 @@
 # =============================================================================
 set -uo pipefail
 export LC_ALL=C
-HOME_DIR="${HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}"
+HOME_DIR="$HOME"
 YAY_DIR="$HOME_DIR/.cache/yay"
 
 human() { numfmt --to=iec --suffix=B "${1:-0}" 2>/dev/null || echo "${1:-0}B"; }

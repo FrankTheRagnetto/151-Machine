@@ -1,7 +1,7 @@
 'use strict';
 
 // =============================================================================
-// IL MURO DEI FILE PLUGIN (2026-09-27, )
+// IL MURO DEI FILE PLUGIN (2026-09-27, Council 94)
 // Prima /plugins serviva l'intera cartella plugins/ con una lista NERA, e
 // public/plugins/ riceveva ogni .js tranne server.js: i moduli server
 // (book-facts.js, stream-gate.js, i moduli di playlist-doctor, …) erano
@@ -147,6 +147,28 @@ function mount(pluginsDir, publicDir) {
     srv2.close();
   }
   ok(realDenied > 10, `almeno i moduli server noti sono stati provati (${realDenied})`);
+
+  // ── #q38u: a public copy that is not the original is never cached for good ──
+  {
+    const r2 = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-stamp-'));
+    const pl = path.join(r2, 'plugins'), pb = path.join(r2, 'public');
+    fs.mkdirSync(path.join(pl, 'cal'), { recursive: true });
+    fs.mkdirSync(path.join(pb, 'plugins', 'cal'), { recursive: true });
+    fs.writeFileSync(path.join(pl, 'cal', 'manifest.json'), JSON.stringify({ id: 'cal', client: 'client.js' }));
+    fs.writeFileSync(path.join(pl, 'cal', 'client.js'), 'NEW');
+    fs.writeFileSync(path.join(pb, 'plugins', 'cal', 'client.js'), 'OLD');     // edited, not restarted yet
+    const app = express();
+    app.use((req, res, nx) => { res.locals.__versioned = req.query.v === 'H'; nx(); });   // as server/index.js
+    app.use('/plugins', createPluginStaticGuard(pl));
+    app.use(express.static(pb, { setHeaders: (res) => res.setHeader('Cache-Control', res.locals.__versioned ? 'public, max-age=31536000, immutable' : 'no-store') }));
+    const s3 = await new Promise((r) => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
+    const cc = (p) => new Promise((res, rej) => http.get({ host: '127.0.0.1', port: s3.address().port, path: p }, (r) => { r.resume(); res(r.headers['cache-control']); }).on('error', rej));
+    try {
+      ok(/no-store/.test(await cc('/plugins/cal/client.js?v=H')), 'stale public copy under the stamp: no-store, never immutable (#q38u)');
+      fs.writeFileSync(path.join(pb, 'plugins', 'cal', 'client.js'), 'NEW');   // the restart synced it
+      ok(/immutable/.test(await cc('/plugins/cal/client.js?v=H')), 'copy equal to the original: cached for good as before');
+    } finally { s3.close(); fs.rmSync(r2, { recursive: true, force: true }); }
+  }
 
   fs.rmSync(root, { recursive: true, force: true });
   console.log(`plugin-static-guard.test.js: PASS (${checks} controlli, ${realDenied} file veri non-client murati)`);

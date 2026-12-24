@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────────────────
 # L'ISTANZA USA-E-GETTA DEL CANCELLO — prova il WORKING TREE, non il processo vivo
-# (P4 del verdetto C6. Strada scelta il 12/09/2026: la
-#  stessa medicina del «libretto di nascita» scelta per i portali la mattina.)
+# (P4 del Council 92, verdetto C6. Strada scelta dal proprietario il 12/09/2026: la
+#  stessa medicina del «libretto di nascita» scelta per un altro progetto la mattina.)
 #
 # IL GUASTO CHE CHIUDE
 # Fino a oggi i passi 2/7 e 3/7 bussavano a http://127.0.0.1:3170 — la Machine
@@ -24,7 +24,7 @@
 #   · server/index.js:115 → STORE_PATH = <repo>/server/sessions.json. Avviato
 #     sul posto, l'istanza LEGGE le sessioni vive del proprietario e ne RIPRENDE quelle
 #     interrotte: `manager.getPendingResumes()` → `manager.sendMessage()` →
-#     processi Claude CLI spawnati per davvero (server/index.js:2690+). Una
+#     processi Claude CLI spawnati per davvero (server/ripresa-al-riavvio.js). Una
 #     copia in /tmp non ha sessions.json ⇒ zero sessioni ⇒ zero spawn.
 #   · restart-intent vive in <repo>/system/ (server/restart-intent.js:50-55) e
 #     l'avvio lo CONSUMA (readAndConsumeIntent). Sul posto, l'istanza si
@@ -36,12 +36,14 @@
 # La copia NON è un «modo leggero» del server: è lo STESSO server, lo stesso
 # avvio, le stesse rotte. È l'ambiente intorno a lui che è di scarto. Così non
 # esiste nessun ramo «if (prova)» dentro server/index.js che possa divergere
-# dalla realtà — la lezione del revisore su ogni harness che finge.
+# dalla realtà — la lezione del Council su ogni harness che finge.
 #
 # L'ISTANZA MUORE SEMPRE (condizione del proprietario, 12/09). Tre rinforzi indipendenti:
 #   1. il `trap` di gate.sh su EXIT INT TERM HUP chiama gate_istanza_spegni;
-#   2. l'istanza nasce con un `--guardia` che la uccide se il cancello muore di
-#      SIGKILL (niente trap può girare, ma la guardia vede il padre sparire);
+#   2. una guardia nasce PRIMA della copia e pulisce se il cancello muore di
+#      SIGKILL (niente trap può girare, ma la guardia vede il padre sparire).
+#      Sorda a TERM/INT/HUP e fuori dall'albero del cancello: chi uccide o ferma
+#      l'albero intero non prende lei (#vxa7, 22/12/2026);
 #   3. la porta è effimera e chiesta al kernel: anche un orfano impossibile non
 #      occuperebbe mai la 3170 del proprietario.
 #
@@ -72,15 +74,30 @@ gate_istanza_porta_libera() {
   ' 2>/dev/null
 }
 
+# ── i figli staccati ─────────────────────────────────────────────────────────
+# [22/12/2026 #cm9c] Un figlio `detached` del server ha un gruppo suo: il kill del
+# gruppo non lo prende e, dopo il rm, ricrea la cartella (così è rimasta
+# /tmp/gate-istanza-0776QICz, con un trascritto dentro). Si riconosce dalla HOME:
+# solo ciò che è nato dall'istanza ha per casa QUELLA casa finta. Il giro si ripete
+# perché un figlio può farne un altro mentre si guarda.
+gate_istanza_uccidi_staccati() {
+  local casa="$1/casa" p trovati
+  case "$casa" in /tmp/gate-istanza-*/casa) ;; *) return 0 ;; esac
+  for _ in 1 2 3 4 5; do
+    trovati=0
+    for p in $(grep -lzxF -- "HOME=$casa" /proc/[0-9]*/environ 2>/dev/null); do
+      p="${p#/proc/}"; kill -KILL "${p%/environ}" 2>/dev/null && trovati=1
+    done
+    [ "$trovati" = 0 ] && return 0
+    sleep 0.1
+  done
+}
+
 # ── spegnimento ──────────────────────────────────────────────────────────────
 # Idempotente e muto: viene chiamato dal trap, quindi gira anche quando non è
 # mai stato accesso niente, e gira DUE volte se il cancello esce dopo averlo
 # già chiamato a mano.
 gate_istanza_spegni() {
-  if [ -n "$GATE_ISTANZA_GUARDIA_PID" ]; then
-    kill "$GATE_ISTANZA_GUARDIA_PID" 2>/dev/null || true
-    GATE_ISTANZA_GUARDIA_PID=""
-  fi
   if [ -n "$GATE_ISTANZA_PID" ]; then
     # SIGTERM: il server ha uno spegnimento gentile (gracefulShutdown) e nella
     # copia non ha niente da salvare, quindi è immediato. Poi SIGKILL se insiste.
@@ -99,10 +116,15 @@ gate_istanza_spegni() {
   if [ -n "$GATE_ISTANZA_DIR" ] && [ -d "$GATE_ISTANZA_DIR" ]; then
     # Paranoia prima di un rm -rf: solo dentro /tmp e solo col nostro prefisso.
     case "$GATE_ISTANZA_DIR" in
-      /tmp/gate-istanza-*) rm -rf "$GATE_ISTANZA_DIR" ;;
+      /tmp/gate-istanza-*) gate_istanza_uccidi_staccati "$GATE_ISTANZA_DIR"; rm -rf "$GATE_ISTANZA_DIR" ;;
       *) echo "⚠ rifiuto di cancellare «$GATE_ISTANZA_DIR»: non è una copia di scarto" >&2 ;;
     esac
     GATE_ISTANZA_DIR=""
+  fi
+  # La guardia per ULTIMA: se il cancello muore a metà di queste righe, finisce lei.
+  if [ -n "$GATE_ISTANZA_GUARDIA_PID" ]; then
+    kill -KILL "$GATE_ISTANZA_GUARDIA_PID" 2>/dev/null || true
+    GATE_ISTANZA_GUARDIA_PID=""
   fi
   GATE_ISTANZA_BASE=""
 }
@@ -115,6 +137,29 @@ gate_istanza_accendi() {
   GATE_ISTANZA_DIR="$(mktemp -d /tmp/gate-istanza-XXXXXXXX)" || { echo "🛑 mktemp -d fallito"; return 1; }
   chmod 700 "$GATE_ISTANZA_DIR"
   GATE_ISTANZA_LOG="$GATE_ISTANZA_DIR/avvio.log"
+
+  # ── LA GUARDIA, prima di tutto il resto ───────────────────────────────────
+  # Il trap copre EXIT/INT/TERM/HUP. Non copre SIGKILL sul cancello: in quel
+  # caso nessun trap gira e la copia resterebbe orfana. La guardia è un
+  # processo separato che NON dipende dal cancello per morire: controlla se il
+  # padre esiste ancora, e quando sparisce uccide l'istanza e toglie la copia.
+  # [24/12/2026 #vxa7] La subshell la lascia orfana apposta: il freno del caldo e chi
+  # uccide un comando seguono l'albero dei figli. Il giro si ripete perché un tar o un
+  # figlio ancora vivo può riscrivere nella copia mentre si toglie.
+  # Il cancello ha un gruppo suo (gate-attesa.sh): morto lui, la guardia chiude anche la suite.
+  ( setsid bash -c "trap '' TERM INT HUP; $(declare -f gate_istanza_uccidi_staccati)"'
+    D="$2"; case "$D" in /tmp/gate-istanza-*) ;; *) exit 1 ;; esac
+    while kill -0 "$1" 2>/dev/null; do sleep 1; done
+    kill -KILL -- "-$1" 2>/dev/null
+    p="$(cat "$D/.pid" 2>/dev/null)"
+    [ -n "$p" ] && kill -KILL -- "-$p" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      gate_istanza_uccidi_staccati "$D"; rm -rf "$D"
+      sleep 0.5; [ -e "$D" ] || break
+    done
+  ' guardia "$$" "$GATE_ISTANZA_DIR" >/dev/null 2>&1 9>&- &
+    echo $! > "$GATE_ISTANZA_DIR/.guardia" )
+  GATE_ISTANZA_GUARDIA_PID="$(cat "$GATE_ISTANZA_DIR/.guardia" 2>/dev/null)"
 
   # ── (a) LA COPIA: esattamente il working tree che git vede ─────────────────
   # Tracciati + non tracciati-non-ignorati = la stessa materia di cui è fatto
@@ -138,10 +183,6 @@ gate_istanza_accendi() {
   # una cartella 700, e muore con lei.
   if [ -f "$ROOT/.env" ]; then
     install -m 600 "$ROOT/.env" "$GATE_ISTANZA_DIR/.env"
-  else
-    # clone nuovo senza .env: un segreto usa-e-getta, solo per l'istanza
-    # (anche una password a caso: un server «non configurato» rifarebbe il segreto al primo setup)
-    ( umask 077; node -e 'const c=require("crypto"),s=c.randomBytes(16).toString("hex");console.log("JWT_SECRET="+c.randomBytes(32).toString("hex"));console.log("PASSWORD_HASH="+s+":"+c.scryptSync(c.randomBytes(16).toString("hex"),s,64).toString("hex"))' > "$GATE_ISTANZA_DIR/.env" )
   fi
   # Il registro delle mattonelle: ignorato da git (lo riscrive il server a
   # runtime) ma senza di lui /api/plugins non ha niente da dire.
@@ -149,7 +190,7 @@ gate_istanza_accendi() {
     cp "$ROOT/plugins/_registry.json" "$GATE_ISTANZA_DIR/plugins/_registry.json"
   fi
 
-  # ── (c) [2026-10-12] La copia della cassaforte dei portali non serve più: i portali
+  # ── (c) [2026-10-12] La copia della cassaforte della scuola non serve più: i portali
   # sono usciti dalla Machine, l'istanza non entra in nessun portale.
 
   # ── (d) LA CASA FINTA ─────────────────────────────────────────────────────
@@ -160,10 +201,19 @@ gate_istanza_accendi() {
   local CASA="$GATE_ISTANZA_DIR/casa"
   mkdir -p "$CASA/.151machine"
   [ -d "$HOME/.claude/commands" ] && ln -s "$HOME/.claude" "$CASA/.claude"
-  # ~/.local/bin/claude: il server lo cerca sotto $HOME (server/index.js:142).
+  # ~/.local/bin/claude: il server lo cerca sotto $HOME (CLAUDE_BIN, server/index.js).
   # Senza il collegamento l'istanza direbbe `cliAvailable: false` e sarebbe meno
-  # fedele del vivo per un motivo che non c'entra col diff. In sola lettura.
-  [ -d "$HOME/.local" ] && ln -s "$HOME/.local" "$CASA/.local"
+  # fedele del vivo per un motivo che non c'entra col diff.
+  # [22/12/2026 #cm9c] SOLO il CLI (un eseguibile unico, basta lui), non tutta ~/.local:
+  # col collegamento intero ogni istanza scriveva nell'archivio VERO dei trascritti.
+  # La cartella dell'archivio è sua, vuota e chiusa in scrittura: ~/.claude è ancora
+  # quella vera, e un archivio vuoto e scrivibile si copierebbe in /tmp TUTTI i
+  # trascritti (4,2 GB, con password dentro). Così server/trascritti.js non parte e lo
+  # dice in avvio.log («archivio non avviato: EACCES»): è atteso.
+  mkdir -p "$CASA/.local/bin" "$CASA/.local/share/the-151-machine"
+  chmod 500 "$CASA/.local/share/the-151-machine"
+  [ -x "$HOME/.local/bin/claude" ] && \
+    ln -s "$(readlink -f "$HOME/.local/bin/claude")" "$CASA/.local/bin/claude"
   # [2026-10-20] La chiave del session-host (dal 17/10, server/session-host-key.js):
   # l'istanza bussa al session-host VIVO, e nella casa finta si creava una chiave
   # nuova ⇒ il daemon la chiudeva fuori e il 2/7 moriva sempre in 15 s. Il
@@ -187,34 +237,24 @@ gate_istanza_accendi() {
   # stringa vuota — quindi questo vince su .env). [2026-10-16] PEER_URL tolto:
   # non lo legge più nessuno.
   # ⚠ MAI stampare queste variabili: .env è dentro (legge 3).
-  # JWT_SECRET/PASSWORD_HASH tolti dall'ambiente: se chi lancia li ha (una sessione dentro la Machine),
-  # vincerebbero sul .env dell'istanza.
+  # 9>&-: il lucchetto del cancello (gate.sh) non passa all'istanza né ai suoi figli.
+  # ⚠ [22/12/2026 #k44g] NESSUN commento fra le righe con «\»: spezza il comando, le
+  # assegnazioni restano nella shell e all'istanza arrivano solo le variabili GIÀ
+  # esportate. HOME lo era: la casa finta è sempre arrivata. Si perdevano
+  # ATTACHMENTS_DIR (senza danno: ripiega sotto HOME) e PORT, che nelle sessioni della
+  # Machine c'è e di notte no: l'istanza andava sulla 3170 e moriva di EADDRINUSE
+  # (giro di notte saltato dal 16 al 21/12).
   (
     cd "$GATE_ISTANZA_DIR" || exit 1
     HOME="$CASA" \
     PORT="$GATE_ISTANZA_PORTA" \
     RELAY_SECRET= \
-    USE_SESSION_HOST= \
     ATTACHMENTS_DIR="$CASA/.151machine/attachments" \
-    env -u JWT_SECRET -u PASSWORD_HASH setsid node server/index.js > "$GATE_ISTANZA_LOG" 2>&1 &
+    setsid node server/index.js > "$GATE_ISTANZA_LOG" 2>&1 9>&- &
     echo $! > "$GATE_ISTANZA_DIR/.pid"
   )
   GATE_ISTANZA_PID="$(cat "$GATE_ISTANZA_DIR/.pid" 2>/dev/null)"
   if [ -z "$GATE_ISTANZA_PID" ]; then echo "🛑 l'istanza non è partita (nessun pid)"; return 1; fi
-
-  # ── (g) LA GUARDIA ────────────────────────────────────────────────────────
-  # Il trap copre EXIT/INT/TERM/HUP. Non copre SIGKILL sul cancello: in quel
-  # caso nessun trap gira e l'istanza resterebbe orfana. La guardia è un
-  # processo separato che NON dipende dal cancello per morire: controlla se il
-  # padre esiste ancora, e quando sparisce uccide l'istanza e la copia.
-  local MIO_PID=$$
-  setsid bash -c '
-    while kill -0 '"$MIO_PID"' 2>/dev/null; do sleep 1; done
-    kill -KILL -- -'"$GATE_ISTANZA_PID"' 2>/dev/null
-    kill -KILL '"$GATE_ISTANZA_PID"' 2>/dev/null
-    case "'"$GATE_ISTANZA_DIR"'" in /tmp/gate-istanza-*) rm -rf "'"$GATE_ISTANZA_DIR"'" ;; esac
-  ' >/dev/null 2>&1 &
-  GATE_ISTANZA_GUARDIA_PID=$!
 
   # ── (h) L'ATTESA ──────────────────────────────────────────────────────────
   # Si aspetta che /api/health risponda, non un numero di secondi a caso.

@@ -1,14 +1,16 @@
 'use strict';
-// IL MURO D'INGRESSO: la Machine non chiede più la
+// IL MURO D'INGRESSO (il proprietario 12/11/2026, #56p7): la Machine non chiede più la
 // parola d'accesso. Risponde SOLO a chi arriva dal PC stesso (loopback) o dal
 // Tailscale del proprietario (il tailnet ha solo apparecchi suoi), e a nessun altro:
 // il Wi-Fi di casa, la LAN e il resto del mondo ricevono 403 (HTTP) o il
 // socket chiuso (upgrade WebSocket).
 //
-// Si guarda SOLO l'indirizzo vero del socket (req.socket.remoteAddress). Mai le
-// intestazioni X-Forwarded-*: davanti alla Machine non c'è nessun proxy
-// (Tailscale serve/funnel spenti, niente 'trust proxy'), quindi quelle
-// intestazioni le scrive chi chiama e valgono zero.
+// Si guarda SOLO l'indirizzo vero del socket (req.socket.remoteAddress). Il
+// VALORE delle intestazioni d'inoltro non si legge mai (niente 'trust proxy'):
+// le scrive chi chiama. La loro PRESENZA invece chiude (/hack 24/12/2026): la
+// Machine non sta dietro nessun proxy, e una richiesta inoltrata (un
+// `tailscale serve` o `funnel` puntato per sbaglio qui, un nginx) arriverebbe
+// da loopback col nome giusto del PC, cioè da padrona, per chiunque.
 //
 // Ammessi (correzioni /hack del 12/11 comprese):
 //   · loopback      127.0.0.0/8, ::1, ::ffff:127.x.x.x — e solo se anche
@@ -18,7 +20,10 @@
 //                   Tailscale del PC (un 100.x dal Wi-Fi/CGNAT non passa);
 //   · e in più l'intestazione Host deve essere un nome del PC (localhost,
 //     127.0.0.1, [::1], i suoi IP e nomi Tailscale): contro il DNS rebinding;
-//   · su /api/login e sull'upgrade WS, Origin assente o nell'elenco esatto.
+//   · nessuna intestazione d'inoltro (Forwarded, X-Forwarded-*, X-Real-IP,
+//     Tailscale-*): vedi sopra;
+//   · su /api/login, sull'upgrade WS e sulle rotte che agiscono senza gettone
+//     (soloOrigineAmmessa), Origin assente o nell'elenco esatto.
 // Prova: tests/solo-tailnet.test.js
 
 const net = require('net');
@@ -96,20 +101,14 @@ function eAmmesso(addr) {
 }
 
 // ── CHI È IL PC SUL TAILSCALE (correzione /hack A e B, 12/11/2026) ─────────
-// Posto UNICO della lista fissa. All'avvio si chiede a `tailscale status
-// --json` e si UNISCE a questa (se tailscale tace, resta questa).
-// Optional, from .env: MACHINE_TAILSCALE_IPS / MACHINE_TAILSCALE_NAMES
-// (comma separated, e.g. «100.101.102.103» and «my-pc,my-pc.example.ts.net»).
-// Empty is fine: `tailscale status --json` fills them in at startup.
-const lista = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
-const TAILSCALE_FISSO = {
-  ip: lista(process.env.MACHINE_TAILSCALE_IPS),
-  nomi: lista(process.env.MACHINE_TAILSCALE_NAMES).map((x) => x.toLowerCase()),
-};
-
+// Una fonte sola: `tailscale status --json`, chiesto all'avvio. Nessun
+// indirizzo scritto nel codice né in un file (/hack 24/12/2026: una lista a
+// mano invecchia e va difesa). Se tailscale tace l'elenco è vuoto: da
+// Tailscale non entra nessuno, il PC stesso sì; e il muro richiede dopo, alla
+// prima richiesta che potrebbe passare: vedi `impara` in creaMuro.
 function leggiTailscale(esegui) {
-  const ip = new Set(TAILSCALE_FISSO.ip);
-  const nomi = new Set(TAILSCALE_FISSO.nomi);
+  const ip = new Set();
+  const nomi = new Set();
   try {
     const run = esegui || ((cmd, args) => require('child_process').execFileSync(cmd, args, { timeout: 2000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
     const st = JSON.parse(run('tailscale', ['status', '--json']));
@@ -119,13 +118,13 @@ function leggiTailscale(esegui) {
     if (self.DNSName) {
       const dns = String(self.DNSName).toLowerCase().replace(/\.$/, '');
       nomi.add(dns);
-      // [24/12/2026, regola 4 di /hack] Il nome corto con cui il tailnet
+      // [24/12/2026 #mp7v, regola 4 di /hack] Il nome corto con cui il tailnet
       // chiama questo PC: UNA voce esatta, la prima etichetta del suo nome DNS
       // (può non essere HostName: «My PC» lì è «my-pc»). Mai un modello.
       const corto = dns.split('.')[0];
       if (corto) nomi.add(corto);
     }
-  } catch { /* tailscale assente o muto: vale la lista fissa */ }
+  } catch { /* tailscale assente o muto: elenco vuoto, il muro richiede dopo */ }
   return { ip: [...ip], nomi: [...nomi] };
 }
 
@@ -172,14 +171,28 @@ function creaHostAmmessi(ts) {
   return set;
 }
 
+// Passata da un proxy? Basta il NOME di un'intestazione d'inoltro; il valore non conta.
+function inoltrata(req) {
+  for (const k of Object.keys((req && req.headers) || {})) {
+    const n = k.toLowerCase();
+    if (n === 'forwarded' || n === 'x-real-ip' || n.startsWith('x-forwarded-') || n.startsWith('tailscale-')) return true;
+  }
+  return false;
+}
+
 // Il muro: un middleware Express per HTTP e un controllo per l'upgrade WS.
 // Il log è UNA riga per indirizzo ogni `intervalloLogMs`, e la mappa ha un
 // tetto: chi bussa a raffica non inonda il log né la memoria.
 //   tailscale: { ip, nomi } del PC (leggiTailscale())
 //   origini:   Set delle origini ammesse (server/cors-origins.js, ALLOWED_ORIGINS)
-function creaMuro({ tailscale = TAILSCALE_FISSO, origini = new Set(), log = console.warn, intervalloLogMs = 10 * 60 * 1000, ora = Date.now } = {}) {
-  const ipTs = tailscale.ip || [];
+//   rileggi:   leggiTailscale, per imparare chi è il PC anche DOPO l'avvio
+//              (assente: vale per sempre ciò che si sapeva all'avvio)
+//   alNuovo:   chiamata con { ip, nomi } quando s'impara qualcosa (le origini)
+//   frenoMs:   al massimo una rilettura in questo tempo (è sincrona)
+function creaMuro({ tailscale = { ip: [], nomi: [] }, origini = new Set(), log = console.warn, intervalloLogMs = 10 * 60 * 1000, ora = Date.now, rileggi = null, alNuovo = null, frenoMs = 10 * 1000 } = {}) {
+  const ipTs = [...(tailscale.ip || [])];
   const hostOk = creaHostAmmessi(tailscale);
+  let ultimaLettura = null;
   const ultimoLog = new Map();
   function annota(addr, motivo, percorso, tipo) {
     const t = ora();
@@ -191,9 +204,46 @@ function creaMuro({ tailscale = TAILSCALE_FISSO, origini = new Set(), log = cons
     try { log(`[muro] rifiutato ${tipo} da ${k} (${motivo}) → ${String(percorso || '').slice(0, 120)}`); } catch {}
   }
 
+  // [24/12/2026, #qta7] Dopo un riavvio la Machine può partire prima della rete:
+  // tailscale tace, il PC non sa il suo indirizzo e rifiuta tutti per sempre.
+  // Qui richiede a tailscale chi è, e UNISCE. true = ha riletto adesso.
+  // Math.abs: se l'orologio salta indietro (NTP all'avvio) il freno non s'incolla.
+  function impara() {
+    const t = ora();
+    if (ultimaLettura !== null && Math.abs(t - ultimaLettura) < frenoMs) return false;
+    ultimaLettura = t;
+    const ts = rileggi();
+    const ipNuovi = ts.ip.filter((a) => !ipTs.some((b) => canon(b) === canon(a)));
+    const hostNuovi = [...creaHostAmmessi(ts)].filter((h) => !hostOk.has(h));
+    if (!ipNuovi.length && !hostNuovi.length) return true;
+    ipTs.push(...ipNuovi);
+    for (const h of hostNuovi) hostOk.add(h);
+    if (alNuovo) alNuovo(ts);
+    try { log(`[muro] imparato da tailscale chi è questo PC: ${hostNuovi.join(', ')}`); } catch {}
+    return true;
+  }
+
+  // Vale la pena richiedere? Solo se la risposta può cambiare il no: l'indirizzo
+  // LOCALE è della famiglia Tailscale (uno del Wi-Fi non lo sarà mai: chi bussa
+  // da lì non fa partire niente), oppure il socket va bene e manca solo l'Host.
+  function puoGuarire(no, req) {
+    if (!rileggi) return false;
+    if (no === 'inoltrata') return false;
+    if (no === 'host') return !!hostDi(req.headers && req.headers.host);
+    const { remoteAddress: r, localAddress: l } = req.socket || {};
+    return eAmmesso(r) && !eLoopback(r) && eAmmesso(l) && !eLoopback(l);
+  }
+
   function passa(req) {
+    const no = controlla(req);
+    if (!no || !puoGuarire(no, req) || !impara()) return no;
+    return controlla(req);
+  }
+
+  function controlla(req) {
     const sock = req.socket || {};
     if (!socketAmmesso(sock.remoteAddress, sock.localAddress, ipTs)) return 'indirizzo';
+    if (inoltrata(req)) return 'inoltrata';
     const h = hostDi(req.headers && req.headers.host);
     if (!h || !hostOk.has(h)) return 'host';
     return null;
@@ -231,7 +281,17 @@ function creaMuro({ tailscale = TAILSCALE_FISSO, origini = new Set(), log = cons
     return !passa(req) && origineAmmessa(req);
   }
 
-  return { http, upgrade, richiestaAmmessa, origineAmmessa, hostAmmessi: hostOk };
+  // Per le rotte che agiscono senza gettone: una pagina web aperta sul PC
+  // arriva da loopback, ma porta la sua Origin; curl e gli script no.
+  function soloOrigineAmmessa(req, res, next) {
+    if (origineAmmessa(req)) return next();
+    annota(req.socket && req.socket.remoteAddress, 'origin', req.originalUrl || req.url, 'HTTP');
+    res.statusCode = 403;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.end('Not from this page\n');
+  }
+
+  return { http, upgrade, richiestaAmmessa, origineAmmessa, soloOrigineAmmessa, hostAmmessi: hostOk };
 }
 
-module.exports = { eAmmesso, eLoopback, canon, socketAmmesso, hostDi, leggiTailscale, creaMuro, TAILSCALE_FISSO };
+module.exports = { eAmmesso, eLoopback, canon, socketAmmesso, hostDi, leggiTailscale, creaMuro };

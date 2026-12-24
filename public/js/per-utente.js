@@ -3,14 +3,14 @@
  * server/stream-handler.js) e dalla chat (risposte GIÀ salvate divise, in
  * cronologia e nella copia del telefono: core.js e ws.js).
  *
- * il proprietario: «tutto ciò che la sessione scrive per me (domande, prompt da
+ * Il proprietario: «tutto ciò che la sessione scrive per me (domande, prompt da
  * incollare, istruzioni) deve stare fuori dalla tendina, sempre». Caso vero:
- * 09/10 ore 9:16 — risposta col prompt da incollare finita nei
+ * Director 117, 09/10 ore 9:16 — risposta col prompt da incollare finita nei
  * Passaggi. Il collaudo delle 9:47 ha mostrato che la sola regola del server
  * non bastava: quella risposta era già salvata divisa in cronologia.
  *
  * Per il proprietario = blocco di codice (un prompt), domanda, elenco, bottoni A/B, firma
- * della squadra in testa («☀️ Writer 117 —») o testo lungo. Nel dubbio resta
+ * della squadra in testa («☀️ Director 117 —») o testo lungo. Nel dubbio resta
  * visibile. Nella tendina resta il parlare-da-solo breve: «Controllo il server.»
  *
  * Prove: tests/tendina-per-utente.test.js
@@ -21,7 +21,7 @@
   var LUNGO = 400;
   var FIRMA = /^\p{Extended_Pictographic}[^\n]{0,40}\s—\s/u;
 
-  function perNico(seg) {
+  function perUtente(seg) {
     var t = String(seg == null ? '' : seg).trim();
     if (!t) return false;
     if (t.length > LUNGO) return true;
@@ -40,14 +40,14 @@
     var testo = content == null ? '' : String(content);
     if (!Array.isArray(steps) || !steps.length) return { content: testo, steps: steps || [] };
     var fuori = [], dentro = [];
-    for (var i = 0; i < steps.length; i++) (perNico(steps[i]) ? fuori : dentro).push(steps[i]);
+    for (var i = 0; i < steps.length; i++) (perUtente(steps[i]) ? fuori : dentro).push(steps[i]);
     if (!fuori.length) return { content: testo, steps: dentro };
     var pezzi = fuori.map(function (s) { return String(s).trim(); });
     if (testo.trim()) pezzi.push(testo.trim());
     return { content: pezzi.join('\n\n---\n\n'), steps: dentro };
   }
 
-  var api = { perNico: perNico, ripiega: ripiega };
+  var api = { perUtente: perUtente, ripiega: ripiega };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (root) root.PerNico = api;
+  if (root) root.PerUtente = api;
 })(typeof window !== 'undefined' ? window : null);

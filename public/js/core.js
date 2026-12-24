@@ -12,14 +12,12 @@ window.IC = (function() {
     eye:           s('<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>'),
     settings:      s('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
     graduationCap: s('<path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5"/><line x1="22" y1="10" x2="22" y2="16"/>'),
-    globe:         s('<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>'),
     gamepad:       s('<line x1="6" y1="11" x2="10" y2="11"/><line x1="8" y1="9" x2="8" y2="13"/><line x1="15" y1="12" x2="15.01" y2="12"/><line x1="18" y1="10" x2="18.01" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.544-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.152A4 4 0 0 0 17.32 5z"/>'),
-    music:         s('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
     broom:         s('<path d="M12 2v10"/><path d="M8 12c0 4-2 10-2 10h12s-2-6-2-10"/>'),
     power:         s('<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>'),
     // Brain — RADICALLY STYLIZED (UI round, 2026-08-20, punto 9).
     // Replaces the 2026-08-16 potrace vectorization of
-    // a reference image: that path was a faithful
+    // ~/work/cervello-riferimento.jpg: that path was a faithful
     // TRACE (hundreds of nodes, fill=currentColor, stroke=none), so at the
     // 13-18px sizes this icon is actually used it collapsed into an ink blob.
     // This is the opposite approach — a stroked glyph in the same Feather line
@@ -44,6 +42,8 @@ window.IC = (function() {
     // fatten the line — the rendered stroke stays exactly 2 like the whole set.
     brain:         s('<g transform="translate(12 11.65) scale(1.16) translate(-12 -11.25)" stroke-width="1.724"><path d="M12 4.5a3 3 0 0 0-5.6 1.1A3 3 0 0 0 4.5 10a3.2 3.2 0 0 0 .8 2.2A3 3 0 0 0 6 17.2a3 3 0 0 0 3.9 1.7"/><path d="M12 4.5a3 3 0 0 1 5.6 1.1A3 3 0 0 1 19.5 10a3.2 3.2 0 0 1-.8 2.2A3 3 0 0 1 18 17.2a3 3 0 0 1-3.9 1.7"/><path d="M12 4.5v15"/><path d="M9.4 8.6q1.4.6 2.6.4"/><path d="M14.6 8.6q-1.4.6-2.6.4"/><path d="M9.1 13.4q1.6-.7 2.9-.2"/></g>'),
     sun:           s('<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'),
+    // [14/12 #cnn4] Stormer: la tempesta col fulmine (Feather cloud-lightning).
+    storm:         s('<path d="M19 16.9A5 5 0 0 0 18 7h-1.26a8 8 0 1 0-11.62 9"/><polyline points="13 11 9 17 15 17 11 23"/>'),
     shield:        s('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'),
     cpu:           s('<rect x="4" y="4" width="16" height="16" rx="2" ry="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>'),
     messageCircle: s('<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>'),
@@ -59,10 +59,6 @@ window.IC = (function() {
     package:       s('<line x1="16.5" y1="9.4" x2="7.5" y2="4.21"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>'),
     gear:          s('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
     scale:         s('<line x1="12" y1="3" x2="12" y2="21"/><line x1="5" y1="6" x2="19" y2="6"/><path d="M5 6l-3 6a3 3 0 0 0 6 0z"/><path d="M19 6l-3 6a3 3 0 0 0 6 0z"/><line x1="7" y1="21" x2="17" y2="21"/>'),
-    // Raccoon identity — the bandit/domino MASK (the raccoon's signature eye
-    // band), NOT a paw, NOT a trash can, NOT a magnifying glass. A rounded band
-    // across the eyes with two eye holes reads clearly at 1em and is unmistakably
-    // "the masked one" without colliding with delete/search glyphs.
     music:         s('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
     globe:         s('<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/>'),
   };
@@ -132,8 +128,7 @@ window.IC = (function() {
 function _isExternalUrl(url) {
   if (!url || !/^https?:\/\//i.test(url)) return false;
   if (url.indexOf(window.location.origin) === 0) return false;
-  var serverUrl = localStorage.getItem('151-server-url');
-  if (serverUrl && url.indexOf(serverUrl) === 0) return false;
+  if (url.indexOf(getServerAddress()) === 0) return false;
   return true;
 }
 
@@ -243,7 +238,6 @@ window.open = function(url, target, features) {
   return _nativeOpen(url, target, features);
 };
 
-window.openExternal = _doOpenExternal;
 window.confirmOpenExternal = confirmOpenExternal;
 
 // --- Utilities ---
@@ -368,8 +362,8 @@ function probeServer(url) {
 // la rete non c'è. Il booleano è ciò che permette a ws.js di allungare
 // l'attesa SOLO quando sta bussando al buio.
 //
-// NON rigetta MAI, di proposito: tre chiamanti (init.js:266, ws.js:_reconnectNow,
-// ws.js:1853) si appoggiano a questa proprietà per proseguire comunque. Il
+// NON rigetta MAI, di proposito: i chiamanti (init.js all'avvio; _reconnectNow in ws-ritorno.js,
+// la riconnessione di onclose in ws.js e l'attesa del riavvio in riavvio.js) si appoggiano a questa proprietà per proseguire comunque. Il
 // fallimento si riporta con un valore, non con un'eccezione.
 async function findBestServer() {
   var address = getServerAddress();
@@ -411,16 +405,9 @@ window.commands = [];
 window.pendingFiles = [];
 window.reconnectDelay = 1000;
 window.reconnectMaxDelay = 30000;
-// [2026-09-22] NON DECIDE PIU' NIENTE. Era la bandiera che diceva a onclose di
-// non riconnettere, ma e' una bandiera SOLA per tutta l'app: non sapeva dire
-// QUALE socket si stesse chiudendo, e l'onopen del socket nuovo la rimetteva a
-// false prima che l'onclose del vecchio la leggesse. Adesso il cartellino sta
-// sul socket (`sock._intentional`, ws.js). Resta scritta perche' e' pubblica e
-// qualcuno potrebbe leggerla, ma non e' piu' il perno di nessuna decisione.
-window.intentionalClose = false;
 window.streaming = false;
 window.autoScroll = true;
-window.messageQueue = []; // queued messages while busy — sent after current response
+window.menoMovimento = function() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); };
 window.lastHistoryHash = ''; // track last rendered history to skip redundant re-renders
 
 // --- Centralized State Management ---
@@ -434,15 +421,11 @@ function setStreamingState(isStreaming) {
     requestWakeLock();
   } else {
     // [17/10/2026] La sessione aperta aspetta lavori in sottofondo: il tasto
-    // rosso resta, è il modo del proprietario per fermarli (sessions.js).
+    // rosso resta, è il modo del proprietario per fermarli (sessioni-lista.js).
     var _aspetta = typeof window.activeHasBackground === 'function' && window.activeHasBackground();
     stopBtn.style.display = _aspetta ? 'flex' : 'none';
     releaseWakeLock();
     window.streamingText = ''; window.thinkingText = '';
-    // Drain queued auto-wrap — handled by plugin
-    if (typeof window.drainPendingWrap === 'function') {
-      setTimeout(window.drainPendingWrap, 500);
-    }
   }
 }
 window.setStreamingState = setStreamingState;
@@ -479,27 +462,35 @@ function renderHistoryMessages(messages, append) {
     // for synthetic interjection-only entries.
     if (entry.role === 'user' && typeof window.stripInterruptionMarkers === 'function') {
       var _userStripped = window.stripInterruptionMarkers(_content);
-      if (!_userStripped) continue;
+      if (!_userStripped && !(entry.attachments && entry.attachments.length)) continue; // #k44g: solo allegati = si disegna
     }
     // [2026-10-09] Le risposte salvate PRIMA della regola «per il proprietario» hanno già
-    // dentro i passaggi un messaggio per lui (collaudo 9:47: il
+    // dentro i passaggi un messaggio per lui (collaudo 9:47, Director 117: il
     // prompt delle 9:16 ancora nei Passaggi). Si sistema qui, a schermo, senza
     // riscrivere la cronologia salvata.
-    if (entry.role === 'assistant' && Array.isArray(entry.steps) && entry.steps.length && window.PerNico) {
-      var _pn = window.PerNico.ripiega(entry.content, entry.steps);
+    if (entry.role === 'assistant' && Array.isArray(entry.steps) && entry.steps.length && window.PerUtente) {
+      var _pn = window.PerUtente.ripiega(entry.content, entry.steps);
       // Tracciante sul dispositivo (client-log.jsonl): prova dal telefono vero
       // che la regola gira, una riga per messaggio sistemato.
       if (_pn.steps.length !== entry.steps.length && typeof window.syncBeacon === 'function') {
-        try { window.syncBeacon('PER-UTENTE-RIPIEGA', { sid: window.activeSessionId || null, ts: entry.timestamp || null, fuori: entry.steps.length - _pn.steps.length, restano: _pn.steps.length }); } catch (e) {}
+        try { window.syncBeacon('PASSAGGI-RIPIEGATI', { sid: window.activeSessionId || null, ts: entry.timestamp || null, fuori: entry.steps.length - _pn.steps.length, restano: _pn.steps.length }); } catch (e) {}
       }
       entry = Object.assign({}, entry, { content: _pn.content, steps: _pn.steps });
     }
-    // [08/11/2026] : una voce che non si disegna salta da sola. Prima
+    // [08/11/2026] #j2nt: una voce che non si disegna salta da sola. Prima
     // l'errore usciva dal ciclo: spariva tutto quel che veniva dopo e, aperta
     // da una card, switchSession si fermava PRIMA del join (1° tocco a vuoto,
     // «not joined to session»). tests/bolla-pc.test.js (C)
     try {
-      appendMessage(entry.role, entry.content, entry.timestamp || null, false, entry.attachments);
+      appendMessage(entry.role, entry.content, entry.timestamp || null, false, entry.attachments, entry.voce);
+      // [22/11/2026 #or9b] La bolla porta anche la chiave del testo SALVATO
+      // (PerUtente può averlo cambiato a schermo): vociMancanti (chat-chiavi.js) la ritrova.
+      var _hEl = messagesEl.lastElementChild;
+      if (_hEl && typeof window.computeMsgKey === 'function') {
+        var _hKey = window.chiaveBolla(messages[i]);
+        var _hKeys = (_hEl.getAttribute('data-msg-keys') || '').split(' ').filter(Boolean);
+        if (_hKeys.indexOf(_hKey) < 0) { _hKeys.push(_hKey); _hEl.setAttribute('data-msg-keys', _hKeys.join(' ')); }
+      }
     } catch (_appendErr) {
       console.error('[HISTORY] voce non disegnata (' + entry.role + '):', _appendErr && _appendErr.message);
       if (typeof window.syncBeacon === 'function') {
@@ -507,45 +498,12 @@ function renderHistoryMessages(messages, append) {
       }
       continue;
     }
-    if (entry.role === 'assistant' && entry.thinking) {
-      var msgEl = messagesEl.lastElementChild;
-      if (msgEl) {
-        var bodyEl = msgEl.querySelector('div:not(.msg-meta)');
-        if (bodyEl) {
-          // [2026-10-01] `var` dentro il ciclo: tutte le chiusure vedevano
-          // l'ULTIMO toggle e l'ULTIMO pensiero — cliccare su un messaggio
-          // vecchio apriva il ragionamento dell'ultimo. Ogni messaggio ha ora
-          // i suoi, catturati da una funzione.
-          (function(toggle, saved) {
-          toggle.className = 'thinking-collapsed';
-          toggle.textContent = '▶ Thinking';
-          toggle.addEventListener('click', function() {
-            var expanded = toggle.nextElementSibling;
-            if (expanded && expanded.classList.contains('thinking-expanded')) {
-              expanded.remove();
-              toggle.textContent = '▶ Thinking';
-            } else {
-              var exp = document.createElement('div');
-              exp.className = 'thinking-expanded';
-              exp.textContent = saved;
-              toggle.after(exp);
-              toggle.textContent = '▼ Thinking';
-            }
-          });
-          bodyEl.insertBefore(toggle, bodyEl.firstChild);
-          })(document.createElement('div'), entry.thinking);
-        }
-      }
-    }
+    if (entry.role === 'user' && typeof window.segnaScelta === 'function') window.segnaScelta(_content); // #k44g
     if (entry.role === 'assistant' && entry.steps && typeof window.attachStepsToggle === 'function') {
       window.attachStepsToggle(messagesEl.lastElementChild, entry.steps);
     }
-    if (entry.role === 'assistant' && Array.isArray(entry.discarded) && entry.discarded.length
-        && typeof window.ensureRedoRows === 'function') {
-      window.ensureRedoRows(messagesEl.lastElementChild, entry.discarded, false);
-    }
     if (entry.tools && entry.tools.length > 0) {
-      window.appendToolSummary(entry.tools);
+      window.appendToolSummary(entry.tools, entry.toolsTutti);
     }
   }
 }
@@ -630,7 +588,7 @@ function cacheSessionList(sessionsList) {
       // Keep the server-stamped Fleet identity (agentType/agentNumber) in the
       // offline cache — the phone reads from this cache when the server is
       // unreachable, and detectFleetByType() pins on agentType. Dropping it made
-      // a stamped super agent fall into "Other" on the phone. manuallyRenamed is kept
+      // a stamped Director fall into "Other" on the phone. manuallyRenamed is kept
       // so fleetDisplayName's title fallback still resolves from cache too.
       return {
         id: s.id, title: s.title, team: s.team, status: s.status,
@@ -638,7 +596,8 @@ function cacheSessionList(sessionsList) {
         agentType: s.agentType || null,
         agentNumber: (typeof s.agentNumber === 'number') ? s.agentNumber : null,
         manuallyRenamed: !!s.manuallyRenamed,
-        // : senza il modello, una lista disegnata dalla copia (PC lento
+        nomeDaNico: !!s.nomeDaNico, // #nm4o: il nome del proprietario anche dalla copia
+        // #3jpd (15/11): senza il modello, una lista disegnata dalla copia (PC lento
         // all'apertura) metteva un trattino sulle card fino a riaprire l'app.
         model: s.model || null
       };
@@ -789,22 +748,10 @@ function savePendingMessage(sessionId, content, attachments, nonce) {
   pending.push({ sessionId: sessionId, content: content, attachments: attachments || [], ts: Date.now(), nonce: nonce });
   localStorage.setItem('claude-pending-messages', JSON.stringify(pending));
 }
-function clearPendingMessages(sessionId) {
-  const pending = getPendingMessages().filter(function(m) { return m.sessionId !== sessionId; });
-  // ROUND CHAT bug 5 residuo (2026-08-16): at localStorage quota this setItem
-  // THROWS — and it sits on the `done` path (ws.js) BEFORE finalize, so a full
-  // storage turned every completed reply into an empty bubble. The outbox is a
-  // crash-recovery nicety: on failure drop the key outright (also frees room).
-  try {
-    localStorage.setItem('claude-pending-messages', JSON.stringify(pending));
-  } catch (e) {
-    try { localStorage.removeItem('claude-pending-messages'); } catch (e2) {}
-  }
-}
 function getPendingForSession(sessionId) {
   return getPendingMessages().filter(function(m) { return m.sessionId === sessionId; });
 }
-// [12/11/2026 ] L'outbox si svuota PER NONCE, mai «per indovinare» l'intera
+// [12/11/2026 #2nsy] L'outbox si svuota PER NONCE, mai «per indovinare» l'intera
 // sessione: un 'ack' del messaggio A cancellava anche B mai arrivato, uno stato
 // 'busy' cancellava tutto anche se il server stava facendo un ALTRO turno.
 // Un messaggio esce dall'outbox solo quando il server dice di averlo (ack col suo
@@ -822,7 +769,14 @@ function removePendingByNonce(nonce) {
   var rest = all.filter(function(m) { return m.nonce !== nonce; });
   if (rest.length === all.length) return false;
   _writePending(rest);
+  if (typeof window.segnaConsegnati === 'function') window.segnaConsegnati();
   return true;
+}
+// Il testo di un messaggio ancora in attesa cambia, il nonce no (#k44g, input.js).
+function cambiaPending(nonce, content) {
+  var all = getPendingMessages();
+  for (var i = 0; i < all.length; i++) if (all[i].nonce === nonce) all[i].content = content;
+  _writePending(all);
 }
 // La storia del server è la verità: un messaggio che c'è col suo nonce è arrivato.
 function forgetPendingInHistory(history) {
@@ -834,7 +788,10 @@ function forgetPendingInHistory(history) {
   }
   var all = getPendingMessages();
   var rest = all.filter(function(m) { return !(m.nonce && seen[m.nonce]); });
-  if (rest.length !== all.length) _writePending(rest);
+  if (rest.length !== all.length) {
+    _writePending(rest);
+    if (typeof window.segnaConsegnati === 'function') window.segnaConsegnati();
+  }
   return all.length - rest.length;
 }
 // L'ack del server per UN messaggio. Un server che non manda ancora il nonce
@@ -857,12 +814,12 @@ function ackPending(msg, sessionId) {
       window.streamingEl = null;
     }
     setStreamingState(false);
-    if (typeof window.updateStatusDot === 'function') window.updateStatusDot('idle');
+    if (typeof window.segnaStatoSessione === 'function') window.segnaStatoSessione('idle');
     if (typeof window.hideActivity === 'function') window.hideActivity();
   }
 }
 // Re-send pending messages after WS reconnects and sync is received.
-// [12/11/2026 ] TUTTI, in ordine, ognuno col suo nonce, anche a server
+// [12/11/2026 #2nsy] TUTTI, in ordine, ognuno col suo nonce, anche a server
 // occupato: il server scarta i doppioni per nonce (NONCE-PERSIST, ricaricato al
 // boot) e mette in coda/nel turno quelli arrivati a turno in corso. Prima: se
 // window.streaming cancellava tutto, e dopo il primo cancellava gli altri.
@@ -889,7 +846,7 @@ function redeliverPending(sessionId) {
     setStreamingState(true);
     window.streamingText = ''; window.thinkingText = '';
     window.autoScroll = true;
-    updateStatusDot('busy');
+    segnaStatoSessione('busy');
     window.showThinkingState();
   }
   fresh.forEach(function(msg) {
@@ -914,9 +871,9 @@ function redeliverPending(sessionId) {
 window.generateNonce = generateNonce;
 window.getPendingMessages = getPendingMessages;
 window.savePendingMessage = savePendingMessage;
-window.clearPendingMessages = clearPendingMessages;
 window.getPendingForSession = getPendingForSession;
 window.removePendingByNonce = removePendingByNonce;
+window.cambiaPending = cambiaPending;
 window.forgetPendingInHistory = forgetPendingInHistory;
 window.ackPending = ackPending;
 window.redeliverPending = redeliverPending;
@@ -966,7 +923,6 @@ const fileInput = $('#file-input');
 const attachmentBar = $('#attachment-bar');
 const commandPicker = $('#command-picker');
 const headerTitle = $('#header-title');
-const headerStatus = $('#header-status');
 const connectionBanner = $('#connection-banner');
 const renameDialog = $('#rename-dialog');
 const renameInput = $('#rename-input');
@@ -985,7 +941,6 @@ window.fileInput = fileInput;
 window.attachmentBar = attachmentBar;
 window.commandPicker = commandPicker;
 window.headerTitle = headerTitle;
-window.headerStatus = headerStatus;
 window.connectionBanner = connectionBanner;
 window.renameDialog = renameDialog;
 window.renameInput = renameInput;
@@ -1023,10 +978,17 @@ messageInput.addEventListener('input', function() {
   sendBtn.classList.toggle('has-text', !!messageInput.value.trim());
   // Auto-save draft per session (debounced 500ms)
   if (_draftSaveTimer) clearTimeout(_draftSaveTimer);
-  _draftSaveTimer = setTimeout(function() {
-    saveDraft(window.activeSessionId, messageInput.value);
-  }, 500);
+  _draftSaveTimer = setTimeout(_salvaBozza, 500);
 });
+function _salvaBozza() {
+  if (!_draftSaveTimer) return;
+  clearTimeout(_draftSaveTimer);
+  _draftSaveTimer = null;
+  saveDraft(window.activeSessionId, messageInput.value);
+}
+// #k44g: ricarica o app chiusa dentro il mezzo secondo: la bozza si salva uscendo.
+window.addEventListener('pagehide', _salvaBozza);
+document.addEventListener('visibilitychange', function() { if (document.hidden) _salvaBozza(); });
 
 // --- API Layer ---
 //
@@ -1103,7 +1065,7 @@ async function api(method, path, body) {
   if (!leggibile) {
     // Corpo che non e' JSON. Se l'esito era un errore, questa e' la pagina
     // d'errore del relay: si dice, non si spaccia per «nessun dato».
-    if (!res.ok) throw new Error('HTTP ' + res.status + ' su ' + path);
+    if (!res.ok) throw new Error('The Machine answered with an error (HTTP ' + res.status + ')');
     return null;
   }
   return parsed;
@@ -1133,80 +1095,108 @@ async function resolveAttachmentBlob(entry) {
   throw new Error('Unreadable file: ' + (entry.name || 'unknown') + ' — no blob, data, or path');
 }
 
-// Upload each pending attachment individually to the Server Guardian endpoint.
-// Returns [{path, name, mime, size}, ...] in the order given.
-async function uploadAttachments(sessionId, entries, opts) {
-  var results = [];
-  // M9 Fase C · Vettore 6: draft uploads (upload-on-add, not yet sent) carry
-  // ?draft=1 so the server pins them against the boot orphan-sweep. Absent ⇒
-  // identical to the pre-Vettore-6 behaviour.
-  var draftQS = (opts && opts.draft) ? '&draft=1' : '';
-  var MAX_ATTACHMENT_BYTES = 500 * 1024 * 1024; // 500 MB — matches server cap
-  for (var i = 0; i < entries.length; i++) {
-    var entry = entries[i];
-    var blob;
+// [24/12/2026 #4g5t] Un allegato sale a PEZZI e riprende da dove era (server/rotte-chat.js,
+// POST /api/attachments/pezzo). Prima era una richiesta sola per tutto il file, con un tetto
+// di 120 s: 40 MB su una rete debole non ci stavano mai, e a ogni caduta si ripartiva da zero
+// (il proprietario: «a 40 mb video is not uploading… I then have to close and reopen the app»).
+// Adesso non c'è un tempo massimo: finché i byte si muovono il file sale. Un pezzo fermo da
+// PEZZO_FERMO_MS si riprova; rete o PC assenti (riavvio compreso) si aspettano, e ci si
+// arrende solo dopo RESA_MS senza un solo pezzo arrivato. Prova: tests/allegati-a-pezzi.test.js.
+var ALLEGATO_MAX = 500 * 1024 * 1024; // lo stesso tetto del server
+var PEZZO = 1024 * 1024;
+var PEZZO_FERMO_MS = 30000;
+var RESA_MS = 5 * 60 * 1000;
+
+// Troppo grande? La frase per il proprietario, o '' se ci sta. Si chiede alla scelta del file, non all'invio.
+window.allegatoTroppoGrande = function allegatoTroppoGrande(nome, bytes) {
+  if (!(bytes > ALLEGATO_MAX)) return '';
+  return (nome || 'This file') + ' is too large (' + (bytes / (1024 * 1024)).toFixed(0) + ' MB). The limit is 500 MB.';
+};
+
+function _caricoAnnullato() { var e = new Error('Upload cancelled'); e.annullato = true; return e; }
+
+// Un pezzo, una richiesta. Risolve con { status, testo }; rifiuta se la rete cade, se nessun
+// byte si muove per PEZZO_FERMO_MS, o se la voce è stata tolta (errore con .annullato).
+function _mandaPezzo(url, pezzo, entry, suByte, modulo) {
+  return new Promise(function(ok, no) {
+    var x = new XMLHttpRequest();
+    var fermo = null;
+    function sveglia() {
+      clearTimeout(fermo);
+      fermo = setTimeout(function() { x.abort(); }, PEZZO_FERMO_MS);
+    }
+    function chiudi() { clearTimeout(fermo); if (entry._xhr === x) entry._xhr = null; }
+    x.open('POST', url);
+    if (!modulo) x.setRequestHeader('Content-Type', 'application/octet-stream');
+    if (window.authToken) x.setRequestHeader('Authorization', 'Bearer ' + window.authToken);
+    x.upload.onprogress = function(e) { sveglia(); suByte(e.loaded); };
+    x.onload = function() { chiudi(); ok({ status: x.status, testo: x.responseText || '' }); };
+    x.onerror = x.onabort = function() { chiudi(); no(entry._annullato ? _caricoAnnullato() : new Error('network')); };
+    entry._xhr = x;
+    sveglia();
+    x.send(pezzo);
+  });
+}
+
+// La strada di prima dei pezzi (POST /api/attachments, tutto il file in una richiesta), solo per
+// un server che non ha ancora /api/attachments/pezzo. Niente ripresa: quel server non la sa fare.
+async function _caricoInUnaVolta(sessionId, entry, blob, name, mime, opts, dice) {
+  var form = new FormData();
+  form.append('file', blob, name);
+  form.append('sessionId', sessionId);
+  var r;
+  try {
+    r = await _mandaPezzo(getServerUrl() + '/api/attachments?sessionId=' + encodeURIComponent(sessionId) + (opts.draft ? '&draft=1' : ''),
+      form, entry, function(n) { dice(Math.min(n, blob.size)); }, true);
+  } catch (e) {
+    if (e.annullato) throw e;
+    throw new Error('Upload failed: the connection dropped');
+  }
+  var j = null;
+  try { j = JSON.parse(r.testo); } catch (e) {}
+  if (r.status !== 200 || !j || !j.path) throw new Error((j && j.error) || ('Upload failed (' + r.status + ')'));
+  return { path: j.path, name: j.name || name, mime: j.mime || mime, size: j.size != null ? j.size : blob.size };
+}
+
+// Carica UNA voce di pendingFiles e risolve col riferimento { path, name, mime, size }.
+// opts.draft: allegato non ancora inviato (il server lo tiene fermo contro la spazzata).
+// opts.stato(entry, { fatti, di, attesa }): l'avanzamento, per la targhetta.
+// La voce ricorda il suo carico (_caricoId, _caricoDa): riprovarla riprende, non ricomincia.
+async function caricaAllegato(sessionId, entry, opts) {
+  opts = opts || {};
+  var blob;
+  try {
+    blob = await resolveAttachmentBlob(entry);
+  } catch (blobErr) {
+    console.error('[attach] resolveAttachmentBlob failed:', blobErr, entry);
+    throw new Error('Cannot read file: ' + (entry.name || 'unknown') + ' — ' + blobErr.message);
+  }
+  var name = entry.name || ('file-' + Date.now());
+  var mime = entry.mimeType || entry.type || blob.type || 'application/octet-stream';
+  var grande = window.allegatoTroppoGrande(name, blob.size);
+  if (grande) throw new Error(grande);
+  if (!entry._caricoId) entry._caricoId = generateNonce().replace(/[^A-Za-z0-9_-]/g, '') + Date.now().toString(36);
+  console.log('[attach] uploading', name, blob.size, mime, entry._caricoId);
+  var base = getServerUrl() + '/api/attachments/pezzo?sessionId=' + encodeURIComponent(sessionId) +
+    '&id=' + entry._caricoId + '&di=' + blob.size + '&nome=' + encodeURIComponent(name) +
+    '&mime=' + encodeURIComponent(mime) + (opts.draft ? '&draft=1' : '');
+  var da = entry._caricoDa || 0;
+  var fermoDa = 0;
+  var giro = 0;
+  function dice(fatti, attesa) {
+    if (opts.stato) { try { opts.stato(entry, { fatti: fatti, di: blob.size, attesa: !!attesa }); } catch (e) {} }
+  }
+  for (;;) {
+    if (entry._annullato) throw _caricoAnnullato();
+    var r = null;
     try {
-      blob = await resolveAttachmentBlob(entry);
-    } catch (blobErr) {
-      console.error('[attach] resolveAttachmentBlob failed:', blobErr, entry);
-      throw new Error('Cannot read file: ' + (entry.name || 'unknown') + ' — ' + blobErr.message);
+      r = await _mandaPezzo(base + '&da=' + da, blob.slice(da, da + PEZZO), entry, function(n) { dice(da + n); });
+    } catch (e) {
+      if (e.annullato) throw e; // tolta dal proprietario: non si riprova
     }
-    var name = entry.name || ('file-' + Date.now());
-    var mime = entry.mimeType || entry.type || blob.type || 'application/octet-stream';
-    console.log('[attach] uploading', name, blob.size, mime);
-    if (blob.size > MAX_ATTACHMENT_BYTES) {
-      var sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
-      throw new Error(name + ' exceeds 500 MB limit (' + sizeMb + ' MB)');
-    }
-    var form = new FormData();
-    form.append('file', blob, name);
-    form.append('sessionId', sessionId);
-    var url = getServerUrl() + '/api/attachments?sessionId=' + encodeURIComponent(sessionId) + draftQS;
-    var res;
-    // M9 · pezzo 4 — restart-resilient upload. A server restart mid-upload rejects
-    // the fetch with a network-level error (connection reset), NOT our timeout-abort.
-    // Without a retry the paperclip attachment was silently lost (uploadAttachments
-    // just threw → the caller toasted and returned). Retry ONLY network failures,
-    // with backoff long enough to span a normal restart (~15s). HTTP responses (any
-    // status) stop the loop and are handled below; our own 120s timeout is NOT
-    // retried (the file is genuinely too big/slow).
-    var UPLOAD_BACKOFF_MS = [1000, 3000, 6000, 10000];
-    var UPLOAD_MAX_ATTEMPTS = UPLOAD_BACKOFF_MS.length + 1;
-    for (var attempt = 0; ; attempt++) {
-      var didTimeout = false;
-      var timeout = null;
-      try {
-        var controller = new AbortController();
-        timeout = setTimeout(function() { didTimeout = true; controller.abort(); }, 120000);
-        res = await fetch(url, {
-          method: 'POST',
-          body: form,
-          signal: controller.signal,
-          headers: window.authToken ? { 'Authorization': 'Bearer ' + window.authToken } : {}
-        });
-        clearTimeout(timeout);
-        break; // got an HTTP response (any status) — stop retrying, handle below
-      } catch (fetchErr) {
-        if (timeout) clearTimeout(timeout);
-        console.error('[attach] fetch failed (attempt ' + (attempt + 1) + '/' + UPLOAD_MAX_ATTEMPTS + '):', fetchErr);
-        if (didTimeout || fetchErr.name === 'AbortError') {
-          throw new Error('Upload timed out — file too large or connection too slow');
-        }
-        // Network-level failure (likely a server restart bouncing us mid-upload).
-        // Retry with backoff until attempts are exhausted, then surface the error.
-        if (attempt < UPLOAD_MAX_ATTEMPTS - 1) {
-          var waitMs = UPLOAD_BACKOFF_MS[attempt];
-          console.warn('[attach] retrying upload of ' + name + ' in ' + waitMs + 'ms (server may be restarting)');
-          await new Promise(function(r) { setTimeout(r, waitMs); });
-          continue;
-        }
-        throw new Error('Upload network error: ' + fetchErr.message);
-      }
-    }
-    var bodyText = '';
-    try { bodyText = await res.clone().text(); } catch(e) {}
-    console.log('[attach] upload response', res.status, bodyText.slice(0, 200));
-    if (res.status === 401) {
+    var j = null;
+    if (r) { try { j = JSON.parse(r.testo); } catch (e) {} }
+    if (r && r.status === 401) {
       localStorage.removeItem('151-terminal-token');
       if (window.svuotaCopieLocali) window.svuotaCopieLocali(); // 401: le chat copiate se ne vanno col gettone
       window.authToken = null;
@@ -1214,36 +1204,134 @@ async function uploadAttachments(sessionId, entries, opts) {
       else document.getElementById('login-overlay').classList.remove('hidden');
       throw new Error('Authentication required');
     }
-    if (!res.ok) {
-      var msg = 'Upload failed (' + res.status + ')';
-      try { var j = JSON.parse(bodyText); if (j && j.error) msg = j.error; } catch(e) {}
-      throw new Error(msg);
+    if (r && r.status === 200 && j) {
+      fermoDa = 0; giro = 0;
+      if (j.path) {
+        entry._caricoId = null; entry._caricoDa = 0;
+        console.log('[attach] uploaded', name, j.path);
+        return { path: j.path, name: j.name || name, mime: j.mime || mime, size: j.size != null ? j.size : blob.size };
+      }
+      da = entry._caricoDa = j.ricevuti;
+      dice(da);
+      continue;
     }
-    var data = JSON.parse(bodyText);
-    var att = data.attachment || data;
-    results.push({
-      path: att.path,
-      name: att.name || name,
-      mime: att.mime || mime,
-      size: att.size != null ? att.size : blob.size
-    });
+    // Il server ha già un pezzo diverso da quello che credevamo (risposta persa, riavvio): si riparte da lui.
+    if (r && r.status === 409 && j && typeof j.ricevuti === 'number') { da = entry._caricoDa = j.ricevuti; continue; }
+    // Il PC non conosce ancora i pezzi (codice del telefono più nuovo del server: fra un salvataggio
+    // e la ricarica del proprietario, o sul PC di riserva non riavviato): una richiesta sola, come prima.
+    if (r && r.status === 404 && da === 0) return _caricoInUnaVolta(sessionId, entry, blob, name, mime, opts, dice);
+    // Un no vero del server (troppo grande, disco): si dice, non si riprova.
+    if (r && r.status >= 400 && r.status !== 502 && r.status !== 503 && r.status !== 504) {
+      throw new Error((j && j.error) || ('Upload failed (' + r.status + ')'));
+    }
+    // Rete caduta, pezzo fermo, PC che si riavvia: si aspetta e si riprende dallo stesso punto.
+    var ora = Date.now();
+    if (!fermoDa) fermoDa = ora;
+    if (ora - fermoDa > RESA_MS) throw new Error('Upload stopped: no connection to the PC for 5 minutes');
+    console.warn('[attach] ' + name + ' fermo a ' + da + '/' + blob.size + ', riprovo');
+    dice(da, true);
+    await new Promise(function(res) { setTimeout(res, Math.min(1000 * Math.pow(2, giro++), 8000)); });
   }
+}
+window.caricaAllegato = caricaAllegato;
+
+// [#4g5t] UN carico per voce. Chi arriva mentre sale (l'invio, premuto prima della fine)
+// aspetta QUEL carico: prima ne partiva un secondo, intero, sulla stessa rete debole.
+function caricaVoce(sid, entry, bozza) {
+  if (entry._promessa) return entry._promessa;
+  entry._uploading = true; entry._errore = false; entry._annullato = false; entry._stato = '';
+  window.renderAttachments();
+  entry._promessa = window.caricaAllegato(sid, entry, { draft: bozza, stato: _segnaAvanzamento }).then(function(ref) {
+    entry._ref = ref; entry._uploading = false; entry._promessa = null;
+    window.renderAttachments();
+    return ref;
+  }, function(err) {
+    entry._uploading = false; entry._promessa = null; entry._errore = !err.annullato;
+    window.renderAttachments();
+    throw err;
+  });
+  return entry._promessa;
+}
+
+// L'avanzamento sulla targhetta, senza ridisegnarla: la × resta sotto il dito.
+function _segnaAvanzamento(entry, s) {
+  entry._stato = s.attesa ? 'waiting for the connection' : Math.floor(100 * s.fatti / (s.di || 1)) + '%';
+  var i = pendingFiles.indexOf(entry);
+  var chip = i < 0 ? null : document.querySelectorAll('#attachment-bar .attachment-chip')[i];
+  var el = chip && chip.querySelector('.chip-status');
+  if (el) el.textContent = entry._stato;
+}
+window.caricaVoce = caricaVoce;
+
+// Più voci, una dopo l'altra. Returns [{path, name, mime, size}, ...] in the order given.
+async function uploadAttachments(sessionId, entries, opts) {
+  var results = [];
+  for (var i = 0; i < entries.length; i++) results.push(await caricaAllegato(sessionId, entries[i], opts));
   return results;
 }
 window.uploadAttachments = uploadAttachments;
+window.resolveAttachmentBlob = resolveAttachmentBlob;
 
-// [2026-10-12] Tolto il registro delle viste dei portali esterni (registerPortalView,
-// closeOpenPortalView, destroyAllPortalViews): i portali sono usciti dalla Machine.
-
-// Hardware back button. [2026-10-16] The last fullscreen view it closed (the
-// Raspberry dashboard) is gone; what is left is the exit when history can go back.
+// Hardware back button. [22/12/2026 #k44g] One press closes ONE thing, the topmost, with
+// the closing each thing already has (its ×, its Cancel, its backdrop); nothing open = the exit
+// when history can go back, as before. Proof: tests/indietro.test.js.
 (function () {
+  function el(id) { return document.getElementById(id); }
+  function aperta(id) { var e = el(id); return !!e && e.classList.contains('show'); }
+  function chiudiUnaCosa() {
+    // a full-screen view inside a page closes first (#54th: the day's photos); it says true when it closed
+    if (typeof window.machineIndietro === 'function' && window.machineIndietro()) return true;
+    // the PC password box (its Cancel) and «what changed» (any tap closes it), same order as Esc in input.js
+    var x = document.querySelector('#sudo-casella .sudo-no');
+    if (x) { x.click(); return true; }
+    if (aperta('restart-changelog')) { el('restart-changelog').click(); return true; }
+    // UI.confirm / UI.showModal: the same press on the backdrop that closes it with the finger (= Cancel)
+    var veli = document.querySelectorAll('.ui-modal-backdrop');
+    if (veli.length) { veli[veli.length - 1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return true; }
+    x = document.querySelector('#cal-mpop [data-mp="close"], #report-modal .report-close');
+    if (x) { x.click(); return true; }
+    if (aperta('trash-dialog')) {
+      if (!el('trash-viewer').hidden) el('trash-viewer-back').click();
+      else window.closeTrash();
+      return true;
+    }
+    if (aperta('rename-dialog')) { window.closeRenameDialog(); return true; }
+    if (aperta('link-dialog')) { el('link-cancel').click(); return true; }
+    // the model and usage popups close on any tap outside them
+    if (el('model-pick-popup') || el('cc-usage-popup')) { document.body.click(); return true; }
+    x = document.querySelector('#cal-page [data-cp="close"]');
+    if (x) {
+      // leaving a box saves it: with the finger the × takes the focus away, here it is done by hand
+      var qui = document.activeElement;
+      // the note's editor saves one turn AFTER losing the focus and needs its page still there: this
+      // press only ends the writing, the next one closes the day. Proof: tests/indietro-nota.test.js
+      var scrive = !!(qui && qui.matches && qui.matches('#cal-page .cp-ta'));
+      if (qui && qui.blur) qui.blur();
+      if (scrive) return true;
+      x.click();
+      return true;
+    }
+    var app = el('apps-panel');
+    if (app && app.classList.contains('open')) {
+      window.closeAppsPanel();
+      if (!app.classList.contains('open')) return true; // pinned on a wide window: it stays, go on
+    }
+    if (sidebar.classList.contains('open')) { window.closeSidebar(); return true; }
+    // the «New Session» box, only when it is on screen (inside a closed list it is not)
+    var box = document.querySelector('.agent-compose');
+    if (box && box.getBoundingClientRect().right > 0) {
+      var chi = document.querySelector('.compose-open');
+      if (chi) { chi.click(); return true; }
+    }
+    return false;
+  }
   if (!window.Capacitor || !window.Capacitor.isNativePlatform || !window.Capacitor.isNativePlatform()) return;
   var App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
   if (!App || typeof App.addListener !== 'function') return;
 
   App.addListener('backButton', function (ev) {
     try {
+      if (chiudiUnaCosa()) return;
       if (ev && ev.canGoBack) App.exitApp();
     } catch (e) { /* swallow — back should never crash */ }
   });

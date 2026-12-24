@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * attesa-sottofondo-ui.test.js — la card della lista Sessions.
+ * attesa-sottofondo-ui.test.js — la card della lista Sessions (il proprietario, 17/10/2026).
  *
  * Storia del giorno: due sessioni restavano «working» per ore per un lavoro in
  * sottofondo che non finiva; poi la card ha imparato a dire WAITING. Dopo il
@@ -16,19 +16,29 @@
  *   - riga 1 solo il nome; riga 2 a sinistra WORKING/WAITING (o reply ready, o
  *     l'inizio dell'ultimo messaggio), a destra la pastiglia del modello.
  *
+ * [01/12/2026, il proprietario #mw01] «I want to see if a session is Working, waiting or
+ * done. Or nothing because I already read the message.» Sostituisce la B2 del
+ * 29/10 (conteggio «waiting for N» e «K stopped»): il numero vinceva su
+ * «working» e «stopped» era lavoro morto del processo di prima.
+ *
  * LE LEGGI:
  *   A. Riga 1: solo il nome. Riga 2: stato o anteprima a sinistra, modello a destra.
- *   B. Lavora → «working»; aspetta (waiting, o turno chiuso con lavori vivi) →
- *      «waiting». Nessun comando, nessun tasto sulla card.
- *   B2. [29/10/2026, il proprietario, sostituisce «niente conteggio» del 17/10] Il numero
- *      sì: aiutanti vivi → «waiting for N» (anche mentre il modello scrive);
- *      fermati → «· K stopped» accanto, o da solo «K stopped» (non pulsa).
- *   C. «reply ready» e anteprima come prima, sempre in riga 2.
+ *   B. Riga 2, in quest'ordine: il modello parla ora (busy) → «working»
+ *      (vince anche su wrappedAt: nasce quando il proprietario MANDA /wrap); finita
+ *      (wrappedAt/wrapped) → «done» (quieta, mai is-live); aiutanti vivi →
+ *      «working», SENZA numero;
+ *      [#cw7a: la risposta che chiede a lui vince sugli aiutanti, anche a
+ *      turno in attesa: tests/card-aspetta-utente.test.js]
+ *      aspetta lui → «your choice|answer|look» dall'ultima risposta
+ *      (lungo «waiting for you · …» nel tooltip), o «waiting for you»; letta e ferma → anteprima (o niente). Mai «stopped», mai
+ *      «waiting for N». Nessun comando, nessun tasto sulla card.
+ *   C. Anteprima come prima, sempre in riga 2.
  *   D. Il tasto della card non esiste più (JS, CSS, ws.js).
  *   E. session_background aggiorna la sessione; se è quella aperta e aspetta,
- *      il tasto rosso della chat si vede anche a turno chiuso.
+ *      il tasto rosso della chat si vede anche a turno chiuso (invariato).
  *   F. ws.js passa session_background a applyBackgroundUpdate.
- *   G. Lo stesso blu pulsante (is-live), finita torna al suo colore.
+ *   G. Lo stesso blu (is-live) per chi lavora; finita o in attesa di lui torna
+ *      al suo colore. CSS: la pastiglia non si muove, l'etichetta si stringe.
  *   H. Il tasto rosso manda stop con source:'button' (ferma anche i lavori);
  *      scrivere durante il lavoro manda lo stop semplice (i lavori continuano).
  *
@@ -39,6 +49,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { cssPagina, jsPagina } = require('./fixtures/sorgenti'); // #98fa: CSS e JS della pagina, in ordine
 const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
@@ -50,8 +61,8 @@ function ok(cond, name) {
   else { fail++; console.log('  FAIL ' + name); }
 }
 
-const src = rd('public/js/sessions.js');
-const wsSrc = rd('public/js/ws.js');
+const src = jsPagina();
+const wsSrc = require('./fixtures/sorgenti').wsConRami() /* #98fa: ws.js e i suoi rami */;
 
 function estrai(da, a) {
   const i = src.indexOf(da);
@@ -90,6 +101,8 @@ function sandbox() {
     WebSocket: { OPEN: 1 },
   };
   vm.createContext(ctx);
+  // #wy13: la regola «chiede al proprietario» sta in public/js/chiede-all-utente.js, caricato prima di sessions.js.
+  vm.runInContext(rd('public/js/chiede-all-utente.js'), ctx);
   vm.runInContext((prettify || '') + '\n' + (sezione || '') + '\n' + (builder || ''), ctx);
   return { ctx, win, inviati, toast, get render() { return render; } };
 }
@@ -113,6 +126,8 @@ blocco('A/B/C', () => {
   const b = (s) => sb.ctx.buildSessionItemHtml(s, false);
   const riga1 = (html) => { const m = html.match(/<div class="session-header">([\s\S]*?)<\/div>/); return m ? m[1] : ''; };
   const riga2 = (html) => { const i = html.indexOf('<div class="session-sub">'); return i < 0 ? '' : html.slice(i); };
+  const cls = (html) => (html.match(/class="(session-item(?:\s[^"]*)?)"/) || [])[1] || '';
+  const etichetta = (html) => { const m = html.match(/class="session-status-label[^>]*>([^<]*)</); return m ? m[1] : null; };
 
   const lavora = b({ id: 's1', title: 'Un nome di sessione abbastanza lungo', status: 'busy', model: 'claude-opus-5-5', backgroundTasks: 0 });
   ok(/session-title/.test(riga1(lavora)) && !/session-model-pill/.test(riga1(lavora)), 'A. riga 1: solo il nome (la pastiglia non c\'è più)');
@@ -122,46 +137,79 @@ blocco('A/B/C', () => {
   ok(/session-model-pill[^>]*>Opus 5\.5</.test(r2), 'A. la pastiglia dice il modello («Opus 5.5»)');
   ok(!/session-bg-stop/.test(lavora), 'A. busy → nessun tasto sulla card');
 
-  const lavoraConBg = b({ id: 's1b', title: 'A', status: 'busy', backgroundTasks: 1, backgroundWaiting: false });
-  ok(/is-waiting">waiting for 1</.test(lavoraConBg), 'B2. busy con 1 aiutante vivo → «waiting for 1» (il numero resta mentre il modello scrive)');
-
-  const uno = b({ id: 's2', title: 'B', status: 'busy', backgroundTasks: 1, backgroundWaiting: true,
+  const lavoraConBg = b({ id: 's1b', title: 'A', status: 'busy', backgroundTasks: 3, backgroundWaiting: true, backgroundStopped: 1,
     backgroundTaskList: [{ id: 't1', description: 'while true; do sleep 5; done', type: 'local_bash' }] });
-  ok(!/>working</.test(uno) && /is-waiting">waiting for 1</.test(riga2(uno)), 'B. waiting → «waiting for 1» in riga 2');
-  ok(!/on 1 task|background task/i.test(testo(uno)) && uno.indexOf('while true') < 0, 'B. waiting → niente comando');
-  ok(!/session-bg-stop|<button[^>]*stop/i.test(uno), 'B. waiting → NESSUN tasto stop sulla card');
-  ok(/session-model-pill/.test(riga2(uno)), 'B. waiting → pastiglia del modello in riga 2');
+  ok(etichetta(lavoraConBg) === 'working' && /is-busy/.test(lavoraConBg), 'B. busy + 3 aiutanti → «working», senza numeri');
+  ok(!/\d/.test(etichetta(lavoraConBg) || 'x') && !/waiting for \d/.test(lavoraConBg), 'B. nessun «waiting for N»');
+  ok(lavoraConBg.indexOf('while true') < 0 && !/background task/i.test(testo(lavoraConBg)), 'B. niente comando');
+  ok(!/session-bg-stop|<button[^>]*stop/i.test(lavoraConBg), 'B. NESSUN tasto stop sulla card');
 
   const chiuso = b({ id: 's4', title: 'D', status: 'idle', backgroundTasks: 1 });
-  ok(/>waiting for 1</.test(chiuso) && !/>working</.test(chiuso), 'B. turno chiuso con 1 lavoro vivo → «waiting for 1»');
-  const tre = b({ id: 's4b', title: 'D3', status: 'busy', backgroundTasks: 2, backgroundWaiting: true, backgroundStopped: 1 });
-  ok(/is-waiting">waiting for 2 · 1 stopped</.test(tre), 'B2. 2 vivi + 1 fermato → «waiting for 2 · 1 stopped»');
+  ok(etichetta(chiuso) === 'working' && /\bis-live\b/.test(cls(chiuso)), 'B. idle con 1 aiutante vivo → «working» (blu)');
+  const soloAttesa = b({ id: 's4w', title: 'D2', status: 'idle', backgroundTasks: 0, backgroundWaiting: true });
+  ok(etichetta(soloAttesa) === 'working', 'B. idle, turno tenuto aperto per aiutanti → «working»');
+
   const morti = b({ id: 's4c', title: 'D4', status: 'idle', backgroundTasks: 0, backgroundStopped: 2 });
-  ok(/is-stopped">2 stopped</.test(morti) && !/is-live/.test(morti), 'B2. nessuno vivo, 2 fermati → «2 stopped», fermo (non is-live)');
+  ok(!/stopped/i.test(morti) && etichetta(morti) === null && !/is-live/.test(cls(morti)), 'B. stopped>0, nient\'altro → nessuna traccia di «stopped», nessuna etichetta');
   const lavoraMorti = b({ id: 's4d', title: 'D5', status: 'busy', backgroundTasks: 0, backgroundStopped: 1 });
-  ok(/is-busy">working · 1 stopped</.test(lavoraMorti), 'B2. lavora, 1 fermato → «working · 1 stopped»');
+  ok(etichetta(lavoraMorti) === 'working' && !/stopped/i.test(lavoraMorti), 'B. busy + 1 fermato → «working» e basta');
   sb.win.awaitingSessions.add('s4e');
   const prontaMorti = b({ id: 's4e', title: 'D6', status: 'idle', backgroundTasks: 0, backgroundStopped: 1 });
-  ok(/reply ready · 1 stopped</.test(prontaMorti), 'B2. risposta pronta, 1 fermato → «reply ready · 1 stopped»');
+  ok(etichetta(prontaMorti) === 'waiting for you' && !/stopped/i.test(prontaMorti), 'B. in attesa di lui + 1 fermato → «waiting for you», niente «stopped»');
 
-  sb.win.awaitingSessions.add('s7');
-  const pronta = b({ id: 's7', title: 'G', status: 'idle', backgroundTasks: 0 });
-  ok(/>reply ready</.test(riga2(pronta)) && /session-model-pill/.test(riga2(pronta)), 'C. «reply ready» in riga 2, pastiglia accanto');
+  // done
+  for (const [nome, extra] of [['wrappedAt', { wrappedAt: 1764600000000 }], ['status wrapped', { status: 'wrapped' }], ['_wrapped', { _wrapped: true }]]) {
+    const fin = b(Object.assign({ id: 'sw-' + nome, title: 'W', status: 'idle', backgroundTasks: 0 }, extra));
+    ok(etichetta(fin) === 'done' && /is-done/.test(fin) && !/\bis-live\b/.test(cls(fin)) && !/is-busy/.test(fin), 'B. finita (' + nome + ') → «done», quieta, mai is-live');
+  }
+  // [lead #mw01] wrappedAt nasce quando il proprietario MANDA /wrap: mentre il Wrap gira, busy vince.
+  const wrapInCorso = b({ id: 'sw2', title: 'W2', status: 'busy', wrappedAt: 1764600000000, backgroundTasks: 0 });
+  ok(etichetta(wrapInCorso) === 'working' && /\bis-live\b/.test(cls(wrapInCorso)), 'B. busy + wrappedAt (Wrap che gira) → «working», blu');
+  sb.win.awaitingSessions.add('sw3');
+  const wrapFinito = b({ id: 'sw3', title: 'W3', status: 'idle', wrappedAt: 1764600000000, backgroundTasks: 2 });
+  ok(etichetta(wrapFinito) === 'done' && !/\bis-live\b/.test(cls(wrapFinito)), 'B. idle + wrappedAt → «done» (vince su aiutanti e attesa)');
+
+  // waiting for you · cosa
+  const aspetta = (id, ultima) => {
+    sb.win.awaitingSessions.add(id);
+    return b({ id, title: 'Q', status: 'idle', backgroundTasks: 0,
+      history: [{ role: 'user', content: 'ciao?' }, { role: 'assistant', content: ultima }, { role: 'comando', content: 'x' }] });
+  };
+  const scelta = aspetta('sq1', 'Due strade.\n<options>\n<option>A</option>\n<option>B</option>\n</options>');
+  ok(etichetta(scelta) === 'your choice' && /title="waiting for you · choice"/.test(scelta) && /is-awaiting/.test(scelta) && /\bawaiting\b/.test(cls(scelta)), 'B. <options> in coda → «your choice» in riga, «waiting for you · choice» nel tooltip (is-awaiting)');
+  const domanda = aspetta('sq2', 'x'.repeat(500) + '\nVa bene se procedo con la versione corta?');
+  ok(etichetta(domanda) === 'your answer' && /title="waiting for you · answer"/.test(domanda), 'B. «?» negli ultimi 200 caratteri → «your answer» (tooltip lungo)');
+  const lontana = aspetta('sq2b', 'Perché? Ecco.\n' + 'y'.repeat(400));
+  ok(etichetta(lontana) === 'waiting for you', 'B. «?» lontano dalla fine → solo «waiting for you»');
+  const guarda = aspetta('sq3', 'La pagina è PRONTO DA VEDERE... anzi: Ready to see sul telefono.');
+  ok(etichetta(guarda) === 'waiting for you' && /title="waiting for you"/.test(guarda), 'B. «ready to see» → solo «waiting for you», niente «your look» (#pv13)');
+  const nulla = aspetta('sq4', 'Ho finito il lavoro.');
+  ok(etichetta(nulla) === 'waiting for you' && /title="waiting for you"/.test(nulla), 'B. niente di speciale → «waiting for you»');
+  sb.win.awaitingSessions.add('sq5');
+  const senzaStoria = b({ id: 'sq5', title: 'Q5', status: 'idle', backgroundTasks: 0 });
+  ok(etichetta(senzaStoria) === 'waiting for you', 'B. senza history → «waiting for you»');
+  ok(!/\bis-live\b/.test(cls(scelta)), 'B. in attesa di lui → niente is-live (colore suo)');
 
   sb.win.openedSessions.add('s8');
   const ferma = b({ id: 's8', title: 'H', status: 'idle', backgroundTasks: 0, lastMessage: 'Ho finito il lavoro sul backup del disco' });
   const r2f = riga2(ferma);
-  ok(/session-preview[^>]*>Ho finito il lavoro/.test(r2f) && r2f.indexOf('session-model-pill') > r2f.indexOf('session-preview'), 'C. ferma → inizio dell\'ultimo messaggio a sinistra, pastiglia a destra');
+  ok(/session-preview[^>]*>Ho finito il lavoro/.test(r2f) && r2f.indexOf('session-model-pill') > r2f.indexOf('session-preview') && etichetta(ferma) === null, 'C. letta e ferma → anteprima a sinistra, pastiglia a destra, nessuna etichetta');
+  const maiAperta = b({ id: 's9', title: 'I', status: 'idle', backgroundTasks: 0, lastMessage: 'segreto' });
+  ok(/session-preview-empty/.test(maiAperta) && maiAperta.indexOf('segreto') < 0, 'C. mai aperta e ferma → spacer vuoto');
   const esc = b({ id: 's6', title: 'F', status: 'idle', backgroundTasks: 1 });
   ok(!/undefined|null/.test(esc), 'C. niente «undefined/null»');
+
+  const codice = (sezione + builder).split('\n').map((r) => r.replace(/^\s*\/\/.*$/, '')).join('\n');
+  ok(!/['"][^'"\n]*stopped/i.test(codice) && !/\.stopped\b/.test(codice), 'B. sessions.js (card e sottofondo): nessuna stringa «stopped», nessuna lettura di .stopped');
+  ok(!/bgStoppedText|bgUnderNameHtml/.test(src), 'B. sessions.js: bgStoppedText/bgUnderNameHtml tolti');
 });
 
 // ---------- D: il tasto della card non c'è più ----------
 blocco('D', () => {
-  const css = rd('public/css/main.css');
+  const css = cssPagina();
   ok(!/session-bg-stop/.test(src), 'D. sessions.js: niente tasto stop sulla card');
-  ok(!/session-bg-stop/.test(css), 'D. main.css: niente stile del tasto della card');
-  ok(!/stop_background|background_stopped/.test(src + wsSrc), 'D. client: niente messaggi stop_background/background_stopped');
+  ok(!/session-bg-stop/.test(css), 'D. CSS della pagina: niente stile del tasto della card');
+  ok(!/stop_background|background_stopped/.test(src + require('./fixtures/sorgenti').jsPagina()), 'D. client: niente messaggi stop_background/background_stopped'); // #98fa: tutta la pagina
   ok(!/stop_background/.test(rd('server/ws-handler.js')), 'D. server: niente gestore stop_background (la via è il tasto rosso)');
 });
 
@@ -177,7 +225,7 @@ blocco('E', () => {
   const s = w.sessions[0];
   ok(s.backgroundTasks === 2 && s.backgroundWaiting === false && Array.isArray(s.backgroundTaskList), 'E. session_background → backgroundTasks/backgroundWaiting/backgroundTaskList');
   sb.ctx.window.applyBackgroundUpdate({ type: 'session_background', sessionId: 'sZ', backgroundTasks: 2, waiting: false, tasks: [], backgroundStopped: 3 });
-  ok(s.backgroundStopped === 3, 'E. session_background → backgroundStopped (B2)');
+  ok(s.backgroundStopped === 3, 'E. session_background → backgroundStopped resta sul dato (la card non lo mostra)');
   ok(sb.render >= 1, 'E. la lista si ridisegna');
   ok(rosso.style.display === 'flex', 'E. sessione aperta che aspetta a turno chiuso → il tasto rosso si vede');
   ok(typeof w.activeHasBackground === 'function' && w.activeHasBackground() === true, 'E. activeHasBackground: sì');
@@ -197,10 +245,10 @@ blocco('F', () => {
   ok(/applyBackgroundUpdate\(msg\)/.test(blocco), 'F. ws.js: session_background → applyBackgroundUpdate(msg)');
 });
 
-// ---------- G: lo stesso blu pulsante ----------
+// ---------- G: lo stesso blu (il proprietario 17/10; dal 01/12 l'attesa degli aiutanti dice «working») ----------
 // «Una sessione che lavora o aspetta mostra WORKING o WAITING col nome e
-// l'etichetta nello stesso blu pulsante, per tutte (anche la scheda speciale
-// e i super agenti); cliccata resta blu e pulsa (nome non bianco, card non viola);
+// l'etichetta nello stesso blu pulsante, per tutte (anche Director, Council,
+// i super agenti); cliccata resta blu e pulsa (nome non bianco, card non viola);
 // finita torna al suo colore.»
 blocco('G', () => {
   const sb = sandbox();
@@ -212,23 +260,23 @@ blocco('G', () => {
   ok(viva(sb.ctx.buildSessionItemHtml(lavora, false)), 'G. working → card is-live');
   ok(viva(sb.ctx.buildSessionItemHtml(aspetta, false)), 'G. waiting → card is-live');
   ok(viva(sb.ctx.buildSessionItemHtml(chiusoConLavoro, false)), 'G. turno chiuso con lavoro vivo (waiting) → is-live');
-  ok(viva(sb.ctx.buildSessionItemHtml(lavora, true)), 'G. scheda speciale che lavora → is-live (blu, non il suo colore)');
-  ok(viva(sb.ctx.buildSessionItemHtml(Object.assign({}, lavora, { team: 'writer' }), false)), 'G. super agente che lavora → is-live');
-  ok(viva(sb.ctx.buildSessionItemHtml(Object.assign({}, aspetta, { team: 'reviewer' }), false)), 'G. super agente che aspetta → is-live');
+  ok(viva(sb.ctx.buildSessionItemHtml(lavora, true)), 'G. Director che lavora → is-live (blu, non oro)');
+  ok(viva(sb.ctx.buildSessionItemHtml(Object.assign({}, lavora, { team: 'council' }), false)), 'G. Council che lavora → is-live');
+  ok(viva(sb.ctx.buildSessionItemHtml(Object.assign({}, aspetta, { team: 'dj' }), false)), 'G. super agente aggiunto che aspetta → is-live');
   sb.win.activeSessionId = 'g1';
   const sel = sb.ctx.buildSessionItemHtml(lavora, false);
   ok(viva(sel) && /\bactive\b/.test(cls(sel)), 'G. selezionata e al lavoro → active E is-live (resta blu)');
   sb.win.activeSessionId = 'g2';
-  ok(viva(sb.ctx.buildSessionItemHtml(aspetta, true)), 'G. scheda speciale selezionata che aspetta → is-live');
+  ok(viva(sb.ctx.buildSessionItemHtml(aspetta, true)), 'G. Director selezionato che aspetta → is-live');
   sb.win.activeSessionId = null;
   sb.win.awaitingSessions.add('g4');
   const finita = sb.ctx.buildSessionItemHtml({ id: 'g4', title: 'D', status: 'idle', backgroundTasks: 0 }, true);
-  ok(!viva(finita) && /\bawaiting\b/.test(cls(finita)) && /\bspecial\b/.test(cls(finita)), 'G. finita (reply ready) → niente is-live, torna special/awaiting');
+  ok(!viva(finita) && /\bawaiting\b/.test(cls(finita)) && /\bdirector\b/.test(cls(finita)), 'G. risposta pronta (waiting for you) → niente is-live, torna director/awaiting');
   const ferma = sb.ctx.buildSessionItemHtml({ id: 'g5', title: 'E', status: 'idle', backgroundTasks: 0 }, false);
   ok(!viva(ferma), 'G. ferma → niente is-live');
 
   // Il CSS: un blocco solo, sopra le regole di squadra e di selezione (#session-list).
-  const css = rd('public/css/main.css');
+  const css = cssPagina();
   const regola = (sel) => { const i = css.indexOf(sel + ' {'); return i < 0 ? '' : css.slice(i, css.indexOf('}', i)); };
   const card = regola('#session-list .session-item.is-live');
   ok(/--pulse-rgb:\s*var\(--cyan-rgb\)/.test(card) && /--bleed-rgb:\s*var\(--cyan-rgb\)/.test(card), 'G. CSS: card viva → pulsazione e selezione nel blu (non oro, non viola)');
@@ -236,11 +284,15 @@ blocco('G', () => {
   ok(/border-left-color:\s*rgb\(var\(--pulse-rgb\)\)/.test(card) && !/animation/.test(card), 'G. CSS: card viva → bordo blu acceso fisso');
   const titolo = regola('#session-list .session-item.is-live .session-title');
   ok(/color:\s*rgb\(var\(--cyan-rgb\)\)/.test(titolo) && !/animation/.test(titolo), 'G. CSS: nome nel blu acceso fisso (anche selezionata: niente bianco)');
-  const attesa = regola('.session-status-label.is-waiting');
-  ok(/--cyan-rgb/.test(attesa) && !/orange/.test(attesa) && regola('.session-status-label.is-busy').split('{')[1] === attesa.split('{')[1], 'G. CSS: WAITING nello stesso blu acceso di WORKING (niente ambra)');
+  ok(!/\.session-status-label\.is-(waiting|stopped)\s*\{/.test(css), 'G. CSS: is-waiting e is-stopped tolti (non li usa più nessuno)');
+  const done = regola('.session-status-label.is-done');
+  ok(!!done && !/cyan/.test(done), 'G. CSS: «done» ha il suo stile quieto, mai blu');
+  const lab = regola('.session-sub .session-status-label');
+  ok(/flex-shrink:\s*1/.test(lab) && /min-width:\s*0/.test(lab) && /text-overflow:\s*ellipsis/.test(lab) && /white-space:\s*nowrap/.test(lab), 'G. CSS: l\'etichetta si stringe coi puntini (non spinge la pastiglia)');
+  const pill = regola('.session-sub .session-model-pill');
+  ok(/margin-left:\s*auto/.test(pill) && /flex-shrink:\s*0/.test(pill), 'G. CSS: la pastiglia sta a destra e non si stringe');
   ok(!/\.session-item\.bg-waiting\s*\{[^}]*orange/.test(css), 'G. CSS: niente più bordo ambra per l\'attesa');
-  ok(/\.session-item\.special\.awaiting\s+\.session-status-label\.is-awaiting\s*\{[^}]*--agent-special/.test(css), 'G. CSS: «reply ready» della scheda speciale nel suo colore');
-  ok(/'\.awaiting \.session-status-label\.is-awaiting\{background:' \+ c/.test(rd('public/js/sessions.js')), 'G. «reply ready» di ogni super agente nel suo colore (regole generate, sessions.js)');
+  ok(/\.session-item\.team-council\.awaiting\s+\.session-status-label\.is-awaiting\s*\{[^}]*--agent-council/.test(css), 'G. CSS: «waiting for you» di Council nel suo colore, come gli altri agenti');
 });
 
 // ---------- H: il tasto rosso della chat ----------

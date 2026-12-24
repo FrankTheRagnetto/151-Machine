@@ -18,7 +18,7 @@ const express = require('express');
 // the contract lives in one named place (see server/plugin-sdk.js).
 const { buildPluginAPI } = require('./plugin-sdk');
 
-// ─── IL MURO DEI FILE PLUGIN (2026-09-27, ) ─────────────────────────
+// ─── IL MURO DEI FILE PLUGIN (2026-09-27, Council 94) ─────────────────────────
 // Prima: `/plugins` serviva l'INTERA cartella plugins/ via express.static con
 // una lista NERA (server.js, _registry.json, config.json, .tokens.json, .env).
 // Tutto il resto usciva senza login: i moduli server che server.js richiede
@@ -57,7 +57,20 @@ function createPluginStaticGuard(pluginsDir) {
     const m = /^\/([^/\\]+)\/([^/\\]+)$/.exec(rel);
     if (m) {
       const client = declaredClientFile(pluginsDir, m[1]);
-      if (client && m[2] === client) return next();
+      if (client && m[2] === client) {
+        // #q38u (the owner 10/12 «I reloaded… no change»): the ?v= stamp hashes plugins/<id>/client.js, but
+        // the bytes served are the COPY in public/plugins/, resynced only on a restart. A page loaded
+        // between an edit and the restart cached the OLD copy under the NEW stamp, immutable for a year,
+        // and kept it after the restart. A copy that is not the original is never cached for good.
+        if (res.locals && res.locals.__versioned) {
+          try {
+            const src = fs.readFileSync(path.join(pluginsDir, m[1], client));
+            const cop = fs.readFileSync(path.join(pluginsDir, '..', 'public', 'plugins', m[1], client));
+            if (!src.equals(cop)) res.locals.__versioned = false;
+          } catch { res.locals.__versioned = false; }
+        }
+        return next();
+      }
     }
     return res.status(404).end();
   };
@@ -292,7 +305,6 @@ class PluginManager {
 
   // List all plugins with their state
   list() {
-    const registry = this.readRegistry();
     return [...this.plugins.entries()].map(([id, p]) => ({
       id,
       name: p.manifest.name,
@@ -309,33 +321,6 @@ class PluginManager {
       currentSettings: this.getSettings(id),
       dependencies: p.manifest.dependencies || [],
     }));
-  }
-
-  // Toggle a plugin on/off
-  toggle(pluginId) {
-    const plugin = this.plugins.get(pluginId);
-    if (!plugin) return null;
-    const registry = this.readRegistry();
-    if (!registry[pluginId]) registry[pluginId] = {};
-    const newState = !plugin.enabled;
-    registry[pluginId].enabled = newState;
-    plugin.enabled = newState;
-    this.saveRegistry(registry);
-
-    if (!newState && plugin.instance) {
-      // Deactivate: call deactivate() if plugin supports it
-      if (typeof plugin.instance.deactivate === 'function') {
-        try { plugin.instance.deactivate(); } catch (e) {
-          console.error(`[PLUGIN] Deactivate error for ${pluginId}:`, e.message);
-        }
-      }
-      // Remove hooks registered by this plugin
-      for (const [hookName, handlers] of Object.entries(this.hooks)) {
-        this.hooks[hookName] = handlers.filter(h => h.pluginId !== pluginId);
-      }
-    }
-
-    return { id: pluginId, enabled: newState, hasClient: !!plugin.manifest.client, needsRestart: !!(plugin.instance?.registerRoutes) };
   }
 
   // --- Private ---
@@ -377,13 +362,6 @@ class PluginManager {
     // List all plugins
     app.get('/api/plugins', (_req, res) => {
       res.json(this.list());
-    });
-
-    // Toggle a plugin
-    app.post('/api/plugins/:id/toggle', (req, res) => {
-      const result = this.toggle(req.params.id);
-      if (!result) return res.status(404).json({ error: 'Plugin not found' });
-      res.json(result);
     });
 
     // Get plugin settings

@@ -1,5 +1,5 @@
 'use strict';
-// «Update everything» dentro la Machine.
+// «Update everything» dentro la Machine (il proprietario 16/10/2026, rivisto da /hack).
 // Puro: nessun aggiornamento vero. A: runner.py con uno script finto che fa le
 // domande di pacman/yay. B: i pezzi del server (comando, pulizia, rete, regole).
 // C: le rotte rifiutano ciò che devono, senza mai avviare niente.
@@ -89,8 +89,8 @@ function send(dir, text) {
   ok(sm.progress.n === 3 && sm.progress.total === 3 && sm.changed === 3 && sm.restartAdvised, 'avanzamento 3/3 e «riavvia il PC» dopo nvidia');
   ok(!T.summarize('( 1/1) upgrading vim\n').restartAdvised, 'niente «riavvia» per vim');
   const ip = (a) => T.fromTrustedNet({ socket: { remoteAddress: a } });
-  ok(ip('127.0.0.1') && ip('::ffff:100.90.1.2') && ip('100.64.0.1'), 'risposte da questo PC e da Tailscale');
-  ok(!ip('192.168.1.5') && !ip('100.128.0.1') && !ip('10.0.0.2'), 'no dalla rete di casa né da altro');
+  ok(ip('127.0.0.1') && ip('::ffff:100.64.0.2') && ip('100.64.0.1'), 'risposte da questo PC e da Tailscale');
+  ok(!ip('192.168.0.20') && !ip('100.128.0.1') && !ip('10.0.0.2'), 'no dalla rete di casa né da altro');
   const R = T.ANSWER_RULES;
   ok(R.yesno.test('y') && !R.yesno.test('y\ny') && !R.yesno.test('yes'), 'sì/no: solo una lettera');
   ok(R.choice.test('2') && !R.choice.test('2;ls'), 'scelta: solo cifre');
@@ -107,7 +107,7 @@ function send(dir, text) {
   ok(x.s === 401, 'avvio col gettone nell\'indirizzo → 401');
   x = await call('POST /update/start', { headers: { authorization: 'Bearer x' }, body: {} });
   ok(x.s === 400, 'avvio senza conferma → 400');
-  x = await call('POST /update/answer', { headers: { authorization: 'Bearer x' }, body: { id: ID, text: 'y' }, socket: { remoteAddress: '192.168.1.9' } });
+  x = await call('POST /update/answer', { headers: { authorization: 'Bearer x' }, body: { id: ID, text: 'y' }, socket: { remoteAddress: '192.168.0.20' } });
   ok(x.s === 403, 'risposta dalla rete di casa → 403');
   x = await call('POST /update/answer', { headers: { authorization: 'Bearer x' }, body: { id: ID, text: 'y' } });
   ok(x.s === 409, 'risposta senza domanda aperta → 409');

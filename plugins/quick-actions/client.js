@@ -20,7 +20,7 @@
 
   function showToast(text, type) {
     if (window.The151Machine && window.The151Machine.showToast) {
-      window.The151Machine.showToast(text, type === 'error' ? 6000 : 3000);
+      window.The151Machine.showToast(text, type, type === 'error' ? 6000 : 3000);
     }
   }
 
@@ -43,7 +43,7 @@
     history.forEach(function(m) {
       var content = (m.content || '').toString().trim();
       if (!content) return;
-      var role = m.role === 'user' ? 'USER' : 'CLAUDE';
+      var role = m.role === 'user' ? ((window.proprietario && window.proprietario.etichetta) || 'YOU') : 'CLAUDE';
       blocks.push(DIVIDER + '\n' + role + '\n' + DIVIDER + '\n\n' + content);
     });
     return blocks.join('\n\n\n');

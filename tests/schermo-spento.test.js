@@ -1,4 +1,4 @@
-// Il telefono in tasca non riceve i pezzi della risposta (10/11/2026, batteria ).
+// Il telefono in tasca non riceve i pezzi della risposta (10/11/2026, batteria #txf3).
 // Prima sendToSession mandava ogni delta/thinking/tool_* anche al socket di un
 // telefono con lo schermo spento (ws.isHidden): centinaia di risvegli della radio
 // per una risposta lunga. Ora gli arrivano solo done/error (e ciò che non è un
@@ -115,10 +115,10 @@ t('B. done a schermo spento: arriva intero (notifica, risposta), chiude il sospe
   const s = server(sid);
   s.manda({ type: 'delta', content: 'Ciao ' });
   s.visibilita(true);
-  s.manda({ type: 'delta', content: 'Anna' });
-  s.manda({ type: 'done', fullResponse: 'Ciao Anna', steps: [] });
+  s.manda({ type: 'delta', content: 'Ada' });
+  s.manda({ type: 'done', fullResponse: 'Ciao Ada', steps: [] });
   assert.deepStrictEqual(s.c.arrivati, ['delta', 'done']);
-  assert.strictEqual(s.c.finale, 'Ciao Anna');
+  assert.strictEqual(s.c.finale, 'Ciao Ada');
   assert.ok(!(s.sock._151Sospesi && s.sock._151Sospesi.has(sid)), 'dopo il done niente sospeso');
   s.manda({ type: 'error', message: 'x' });
   assert.strictEqual(s.c.arrivati[s.c.arrivati.length - 1], 'error', 'error arriva sempre');
@@ -147,7 +147,7 @@ t('D. senza DETACHED_RUNS (niente registro, niente replay) non si trattiene nien
 });
 
 t('E. cablaggio: sendToSession, coda, visibility, get_stream_state', () => {
-  const idx = fs.readFileSync(path.join(ROOT, 'server/index.js'), 'utf8');
+  const idx = require('./fixtures/server-testo').serverTesto();
   const corpo = (idx.match(/function sendToSession\([\s\S]*?\n\}/) || [''])[0];
   assert.ok(/for \(const sock of sockets\) \{\s*if \(options\.exclude[^\n]*\n[\s\S]{0,400}if \(schermoSpento\.trattieni\(sock, sessionId, data\)\) \{ trattenuti\+\+; continue; \}\s*try \{\s*sock\.send\(payload\)/.test(corpo), 'il giro di consegna salta i trattenuti');
   assert.ok(/delivered === 0 && trattenuti === 0 && !options\.exclude/.test(corpo), 'un trattenuto non va nella coda');

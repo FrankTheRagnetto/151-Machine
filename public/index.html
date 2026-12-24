@@ -13,16 +13,66 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,300&display=swap">
-  <link rel="stylesheet" href="css/main.css">
+  <!-- Il vestito della pagina, un file per parte dello schermo (#98fa, 15/12/2026): pezzi
+       consecutivi del vecchio main.css, in QUESTO ordine (la cascata dipende da lui).
+       base: variabili, reset, cornice · sessioni: barra sinistra e schede · barra-alta: #main e
+       #header · chat: bolle, codice · scrittura: casella, microfono, allegati, ascolta, comandi /
+       · chat-finestre: avvisi, riavvio, avvio, rinomina, cestino, testo che scorre, pensiero,
+       registro attività · pannelli-accesso: pannello app, login, intestazioni dei pannelli
+       · barra-alta-telefono: uso Claude, scelta modello, barra File/Wrap/Copy, schede degli
+       strumenti, ritocchi telefono e a11y, modalità, sudo, «!comando». -->
+  <script>
+  // [22/12/2026 #k44g, #mk2e] Un foglio di stile della Machine che non arriva (rete congelata a metà
+  // ricarica) il browser non lo richiede più: pagina nuda. Qui si richiede nello STESSO posto (l'ordine
+  // è la cascata), a pagina visibile: al load, al pageshow, a ogni ritorno e quando il collegamento si riapre
+  // (ws.js: la rete è tornata dopo lo schermo). Al massimo 3 volte per foglio. Prova: tests/fogli-al-ritorno.test.js.
+  (function() {
+    var MAX = 3;
+    function locale(l) { return l && l.tagName === 'LINK' && l.rel === 'stylesheet' && l.href.indexOf(location.origin + '/') === 0; }
+    window.addEventListener('error', function(e) { if (locale(e.target)) e.target._fallito = true; }, true);
+    function riprendi() {
+      if (document.hidden || document.readyState !== 'complete') return;
+      Array.prototype.forEach.call(document.querySelectorAll('link[rel="stylesheet"]'), function(l) {
+        if (!l._fallito || !locale(l) || (l._volte || 0) >= MAX) return;
+        var n = document.createElement('link');
+        n.rel = 'stylesheet';
+        n._volte = (l._volte || 0) + 1;
+        // Le misure prese a pagina nuda (altezza della casella, barra) si rifanno.
+        n.onload = function() { window.dispatchEvent(new Event('resize')); if (window.autoResize) window.autoResize(); };
+        n.href = l.href;
+        l.parentNode.replaceChild(n, l);
+      });
+    }
+    window.riprendiFogli = riprendi;
+    window.addEventListener('load', riprendi);
+    window.addEventListener('pageshow', riprendi);
+    document.addEventListener('visibilitychange', riprendi);
+  })();
+  </script>
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/sessioni.css">
+  <link rel="stylesheet" href="css/barra-alta.css">
+  <link rel="stylesheet" href="css/chat.css">
+  <link rel="stylesheet" href="css/scrittura.css">
+  <link rel="stylesheet" href="css/chat-finestre.css">
+  <link rel="stylesheet" href="css/pannelli-accesso.css">
+  <link rel="stylesheet" href="css/barra-alta-telefono.css">
   <link rel="stylesheet" href="css/ui-kit.css">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js" defer></script>
   <title>The 151 Machine</title>
 </head>
 <body>
   <div id="boot-overlay">
     <div class="boot-emblem">151</div>
     <div class="boot-bar-track"><div class="boot-bar-fill"></div></div>
+  </div>
+  <!-- [22/12/2026 #k44g] Fuori da #app: il riavvio nasconde #app (restart-hidden) e la schermata,
+       dentro, spariva con lui. -->
+  <div id="restart-overlay">
+    <div class="restart-scanlines"></div>
+    <div class="restart-orb"></div>
+    <div class="restart-text" id="restart-text">Server Restarting</div>
+    <div class="restart-sub" id="restart-sub">Your session will resume automatically</div>
+    <button class="restart-retry" id="restart-retry">Retry</button>
   </div>
   <script>
   // Boot safety net — independent of main script. If main JS crashes, this still fires.
@@ -74,7 +124,7 @@
         loginError.style.color = '#ff6b6b';
       }
 
-      // 12/11/2026: niente parola — il gettone si chiede e basta.
+      // 12/11/2026: niente parola — il gettone si chiede e basta (#56p7).
       function fallbackLogin() {
         loginBtn.textContent = '...';
         loginBtn.disabled = true;
@@ -142,14 +192,11 @@
     }
   })();
   </script>
-  <!-- Star layers (faded for Soft Fog) -->
-  <!-- V2 Glass: ambient blobs via body::before/after, no star layers -->
 
   <div id="login-overlay">
-    <div class="login-emblem">151</div>
     <h2>The 151 Machine</h2>
     <div class="login-subtitle">Remote Access Terminal</div>
-    <!-- 12/11/2026: nessuna parola. Il gettone arriva da solo a chi è
+    <!-- 12/11/2026 (#56p7): nessuna parola. Il gettone arriva da solo a chi è
          sul PC o sul Tailscale del proprietario; qui resta solo il messaggio e Retry. -->
     <div class="login-form">
       <button id="login-btn">Retry</button>
@@ -162,7 +209,7 @@
     <div class="server-config-panel">
       <h3>Server Connection</h3>
       <p>Enter your PC's address (local IP and port)</p>
-      <input id="server-url-input" type="url" placeholder="e.g. http://192.168.1.100:3170" autocomplete="off" spellcheck="false">
+      <input id="server-url-input" type="url" placeholder="e.g. http://192.168.0.100:3170" autocomplete="off" spellcheck="false">
       <div class="server-config-presets"></div>
       <div id="server-test-status"></div>
       <div class="server-config-actions">
@@ -177,10 +224,9 @@
     <div id="ambient-bg"></div>
     <div id="sidebar-overlay"></div>
     <div id="sidebar">
-      <!-- 2026-10-16: the sessions column has its own heading, same
-           family as the Plugins one (.panel-header). The usage pill (5h +
-           weekly) is mounted here by topbar.js — it used to ride the black
-           bar at the top of #main, which is gone. -->
+      <!-- 2026-10-16 (the owner): the sessions column has its own heading, same
+           family as the Plugins one (.panel-header). The Claude usage pill is
+           mounted here by uso-claude.js (#pl13). -->
       <div id="sidebar-header" class="panel-header">
         <h2 class="panel-title">Sessions</h2>
       </div>
@@ -196,18 +242,11 @@
     </div>
 
     <div id="main">
-      <!-- 2026-10-16: the black bar that sat here (#status-bar-slot >
+      <!-- 2026-10-16 (the owner): the black bar that sat here (#status-bar-slot >
            #main-topbar: usage pill + «The 151 Machine») is gone. The usage
            pill lives in the Sessions heading and, on the phone, in #header;
            #header is the top of the page again and pads the system-bar inset. -->
       <div id="connection-banner">Connection lost &mdash; reconnecting...</div>
-      <div id="restart-overlay">
-        <div class="restart-scanlines"></div>
-        <div class="restart-orb"></div>
-        <div class="restart-text" id="restart-text">Server Restarting</div>
-        <div class="restart-sub" id="restart-sub">Your session will resume automatically</div>
-        <button class="restart-retry" id="restart-retry">Retry</button>
-      </div>
       <div id="restart-changelog">
         <div class="changelog-card">
           <div class="changelog-header">
@@ -219,22 +258,12 @@
         </div>
       </div>
       <div id="general-toast"></div>
-      <!-- [2026-09-10] Tolto <div id="undo-toast">: riquadro mai aperto da
-           nessuno script (nessuno gli metteva .show né ci scriveva dentro). -->
       <div id="header">
         <button id="menu-btn">&#9776;</button>
-        <!-- Lab button removed 2026-08-16 (view obsolete — plugins/lab/client.js
-             self-disables via its !labBtn guard). The freed left slot now hosts
-             the session title, left-aligned (see #header-title in main.css). -->
         <div id="header-title">The 151 Machine</div>
-        <div id="header-status-wrap">
-          <div id="header-status"></div>
-        </div>
         <button id="apps-btn" title="Plugins"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
       </div>
 
-
-      <!-- Lab Review Panel removed 2026-08-16 (obsolete). -->
 
       <!-- Apps Panel (right sidebar) -->
       <div id="apps-overlay"></div>
@@ -265,11 +294,10 @@
              porta del bottone in fondo alla barra laterale (_launchTeam
              'overseer'), non una seconda strada da tenere allineata.
              Niente grafica nuova: h2 + p sono le regole di #empty-state già in
-             main.css, e il bottone riusa .new-session-btn del piede laterale. -->
+             css/chat-finestre.css, e il bottone riusa .new-session-btn del piede laterale. -->
         <h2>No active sessions</h2>
         <p>Open one when you need it. Old ones stay in Deleted chats.</p>
         <button id="empty-new-session" class="new-session-btn" title="Open a new session"><span class="ns-plus">+</span><span class="ns-label">New Session</span></button>
-        <div id="recent-sessions-strip" class="recent-strip" hidden></div>
       </div>
 
       <div id="messages"></div>
@@ -336,8 +364,6 @@
         </div>
         <pre id="trash-viewer-text"></pre>
       </div>
-      <!-- Observatory mount removed from the Trash panel 2026-08-20:
-           the Observatory is a system view, it never belonged inside "Deleted chats". -->
     </div>
   </div>
 
@@ -370,6 +396,8 @@
        a schermo spento). Deve caricare PRIMA di chiunque lo usi — topbar.js e
        dictation.js lo pretendono e gridano in console se non c'è. -->
   <script src="js/battito.js"></script>
+  <!-- Come si chiama chi usa la Machine (il nome arriva dal server, mai dal codice): prima di chi lo scrive. -->
+  <script src="js/proprietario.js"></script>
   <!-- Cosa è «per il proprietario» e non va mai nei «Passaggi»: core.js e ws.js lo usano. -->
   <script src="js/per-utente.js"></script>
   <script src="js/core.js"></script>
@@ -380,13 +408,29 @@
   <!-- Origin badge: says which machine serves the page vs which one answers the
        data. Must load before ws.js, which calls into it on the first frame. -->
   <script src="js/origin-badge.js"></script>
+  <!-- Ex ws.js in cinque pezzi (#98fa), in quest'ordine: chiavi e ridisegno della
+       chat, la connessione, il ritorno all'app, il riavvio, gli avvisi di fine. -->
+  <script src="js/chat-chiavi.js"></script>
   <script src="js/ws.js"></script>
+  <!-- I rami dei messaggi di ws.js (#98fa, 15/12): server e sessioni, poi la
+       risposta. Li chiama onmessage, quindi esistono prima del primo frame. -->
+  <script src="js/ws-sessioni.js"></script>
+  <script src="js/ws-risposta.js"></script>
+  <script src="js/ws-ritorno.js"></script>
+  <script src="js/riavvio.js"></script>
+  <script src="js/chat-avvisi.js"></script>
   <script src="js/sudo-telefono.js"></script>
+  <script src="js/chiede-all-utente.js"></script>
   <script src="js/sessions.js"></script>
+  <!-- Le altre parti della sezione sessioni, in quest'ordine, subito dopo sessions.js. -->
+  <script src="js/sessioni-lista.js"></script>
+  <script src="js/sessioni-launcher.js"></script>
+  <script src="js/sessioni-cestino.js"></script>
   <script src="js/input.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/topbar.js"></script>
+  <script src="js/uso-claude.js"></script>
   <script src="js/init.js"></script>
   <script src="js/modalita.js"></script>
   <script src="js/dictation.js"></script>

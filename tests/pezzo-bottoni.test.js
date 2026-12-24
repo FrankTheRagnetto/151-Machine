@@ -3,7 +3,7 @@
 // quando è il VERO pezzo finale: su righe sue, fuori dal codice. Citato nel
 // codice o nel testo resta visibile, anche nel tasto Copia; un pezzo aperto e
 // mai chiuso non nasconde niente. Casi veri di oggi in
-// tests/fixtures/esempi. Prova PURA (niente server).
+// tests/fixtures/director117-0910. Prova PURA (niente server).
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -12,12 +12,12 @@ const mk = (() => { const m = require('../public/marked.min.js'); return m.marke
 mk.use({ breaks: true, gfm: true });
 let ok = 0;
 const check = (c, l) => { assert.ok(c, l); ok++; };
-const F = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', 'esempi', n), 'utf8');
+const F = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', 'director117-0910', n), 'utf8');
 const APRE = '<' + 'options>', CHIUDE = '</' + 'options>';
 const opt = (t) => '<option>' + t + '</option>';
 const html = (t) => mk.parse(P.mostraCitazioni(t));
 
-// (1) Il prompt delle 9:25: il pezzo è citato dentro un blocco di
+// (1) Il prompt del Director delle 9:25: il pezzo è citato dentro un blocco di
 // codice. Oggi la chat lo toglieva e a me è arrivato «il pezzo con ), oppure».
 {
   const src = F('0925-prompt-citato.md');
@@ -43,7 +43,7 @@ const html = (t) => mk.parse(P.mostraCitazioni(t));
 {
   const src = F('0923-bottoni-veri.md');
   const r = P.separa(src);
-  check(r.options.length === 2 && r.options[1] === 'B) Chiudi questo, passiamo al prossimo', '(3) due bottoni');
+  check(r.options.length === 2 && r.options[1] === 'B) Chiudi Storage, passiamo a Health', '(3) due bottoni');
   check(!r.body.includes(APRE) && r.body.endsWith('le altre cose d\'aspetto.'), '(3) testo pulito, finisce dov\'era');
 }
 // (4) Il messaggio delle 7 scelte (9:22): nessun pezzo, testo identico.
