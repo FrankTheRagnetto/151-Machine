@@ -29,7 +29,7 @@ extraResources:
 extraMetadata:
   name: the-151-machine
 win:
-  icon: public/icon-512.png
+  icon: electron/icona.png
   target: nsis
 nsis:
   oneClick: true

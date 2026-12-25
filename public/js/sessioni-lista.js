@@ -332,20 +332,21 @@ function buildSessionItemHtml(s, isDirector, displayTitle, iconOverride) {
   var state = cardState(s, isAwaiting, isActive);
   var underNameHtml;
   if (state === 'done') {
-    underNameHtml = '<div class="session-status-label is-done">done</div>';
+    underNameHtml = '<div class="session-status-label is-done" data-parola="done">done</div>';
   } else if (state === 'working' || state === '') {
     // [25/12/2026 #fwp7] working / subagents / waiting / idle (parolaStato). «idle» prende il posto
     // dell'anteprima grigia dell'ultimo messaggio: una parola sola, uguale per tutte.
     var parola = parolaStato(s, state);
     var su = parola === 'waiting' && Array.isArray(s.aspetta) && s.aspetta[0] ? 'waiting on ' + s.aspetta[0].chi + (s.aspetta[0].cosa ? ': ' + s.aspetta[0].cosa : '') : '';
-    underNameHtml = '<div class="session-status-label ' + (parola === 'idle' ? 'is-idle' : parola === 'waiting' ? 'is-hold' : 'is-busy') + '"' + (su ? ' title="' + escapeHtml(su) + '"' : '') + '>' + parola + '</div>';
+    underNameHtml = '<div class="session-status-label ' + (parola === 'idle' ? 'is-idle' : parola === 'waiting' ? 'is-hold' : 'is-busy') + '" data-parola="' + parola + '"' + (su ? ' title="' + escapeHtml(su) + '"' : '') + '>' + parola + '</div>';
   } else if (state === 'waiting') {
     var what = awaitingWhat(s);
     // [lead #mw01, screenshot 412px] «waiting for you · choice» si troncava e
     // si perdeva il COSA: corto in riga («your choice/answer»: cosa
     // aspetta da LUI), lungo nel tooltip.
     var lungo = 'waiting for you' + (what ? ' · ' + what : '') + (domandaMentreLavora(s) ? ' (still working)' : '');
-    underNameHtml = '<div class="session-status-label is-awaiting" title="' + lungo + '">' + (what ? 'your ' + what : 'your move') + '</div>';
+    var tocca = what ? 'your ' + what : 'your move';
+    underNameHtml = '<div class="session-status-label is-awaiting" data-parola="' + tocca + '" title="' + lungo + '">' + tocca + '</div>';
   }
   var statusClass = s.status === 'busy' ? ' busy-session' : ' idle-session';
   var teamClass = s.team ? ' team-' + s.team : '';

@@ -286,13 +286,13 @@ blocco('G', () => {
   ok(/color:\s*rgb\(var\(--cyan-rgb\)\)/.test(titolo) && !/animation/.test(titolo), 'G. CSS: nome nel blu acceso fisso (anche selezionata: niente bianco)');
   ok(!/\.session-status-label\.is-(waiting|stopped)\s*\{/.test(css), 'G. CSS: is-waiting e is-stopped tolti (non li usa più nessuno)');
   const done = regola('.session-status-label.is-done');
-  ok(!!done && !/cyan/.test(done), 'G. CSS: «done» ha il suo stile quieto, mai blu');
+  ok(/--green/.test(done) && !/cyan/.test(done), 'G. CSS: «done» verde, mai blu (#fwp7)');
   const lab = regola('.session-sub .session-status-label');
-  ok(/flex-shrink:\s*1/.test(lab) && /min-width:\s*0/.test(lab) && /text-overflow:\s*ellipsis/.test(lab) && /white-space:\s*nowrap/.test(lab), 'G. CSS: l\'etichetta si stringe coi puntini (non spinge la pastiglia)');
+  ok(/flex-shrink:\s*1/.test(lab) && /min-width:\s*0/.test(lab) && !/overflow/.test(lab), 'G. CSS: cede l\'etichetta, non la pastiglia; niente overflow che tagli l\'alone del punto (#fwp7)');
   const pill = regola('.session-sub .session-model-pill');
   ok(/margin-left:\s*auto/.test(pill) && /flex-shrink:\s*0/.test(pill), 'G. CSS: la pastiglia sta a destra e non si stringe');
   ok(!/\.session-item\.bg-waiting\s*\{[^}]*orange/.test(css), 'G. CSS: niente più bordo ambra per l\'attesa');
-  ok(/\.session-item\.team-council\.awaiting\s+\.session-status-label\.is-awaiting\s*\{[^}]*--agent-council/.test(css), 'G. CSS: «waiting for you» di Council nel suo colore, come gli altri agenti');
+  ok(/\.session-item\.team-council\.awaiting\s+\.session-status-label\.is-awaiting::before\s*\{[^}]*--agent-council/.test(css), 'G. CSS: il punto di «your move» di Council nel suo colore, come gli altri agenti');
 });
 
 // ---------- H: il tasto rosso della chat ----------

@@ -6,11 +6,11 @@ Part of The 151 Universe family of apps.
 
 ## Download
 
-Version 1.30.2, from the [latest release](https://github.com/FrankTheRagnetto/151-Machine/releases/latest):
+Version 1.30.3, from the [latest release](https://github.com/FrankTheRagnetto/151-Machine/releases/latest):
 
 - **Windows (10 or 11, x64)**: [151-machine-windows-setup.exe](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-windows-setup.exe) – run it: it installs for you only, without administrator rights, and opens. The first start installs Claude Code if it is missing, lets you sign in to it, and fetches the Claude Agent SDK. The installer is not signed, so Windows may say «Windows protected your PC»: «More info», then «Run anyway». Updates arrive by themselves when you close the app.
-- **Linux (x64)**: [151-machine-1.30.2-linux-x64.tar.gz](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.2-linux-x64.tar.gz) – unpack it and run `./start.sh`. It needs Claude Code installed and signed in on the PC. The Claude Agent SDK is not bundled (its license does not allow it): on the first start `start.sh` fetches it with npm, so Node.js 20+ must be there.
-- **Android**: [151-machine-1.30.2.apk](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.2.apk)
+- **Linux (x64)**: [151-machine-1.30.3-linux-x64.tar.gz](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.3-linux-x64.tar.gz) – unpack it and run `./start.sh`. It needs Claude Code installed and signed in on the PC. The Claude Agent SDK is not bundled (its license does not allow it): on the first start `start.sh` fetches it with npm, so Node.js 20+ must be there.
+- **Android**: [151-machine-1.30.3.apk](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.3.apk)
 
 **Android** – download the APK on the phone, open it and allow your browser to install apps when Android asks. If you already have a copy of this app that you built yourself, uninstall it first: Android does not update an app signed with a different key. Release APKs are signed with the certificate SHA-256 `BA:F6:6C:75:55:C0:EE:8A:72:ED:FF:86:93:2B:78:A5:97:37:A5:8E:F8:B0:FE:D2:27:D2:D9:D6:8C:64:8F:B1` (`apksigner verify --print-certs <file>.apk`).
 

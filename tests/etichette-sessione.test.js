@@ -57,6 +57,20 @@ eq(/session-now|session-preview|finished:|Some old reply/.test(h), false, 'nessu
 eq(/session-sub">.*session-status-label.*session-model-pill/.test(h.replace(/\n/g, '')), true, 'riga 2: etichetta a sinistra, modello a destra, come prima');
 eq(typeof ctx.window.rigaStato, 'undefined', 'la riga di stato non c\'è più');
 
+console.log('A. l\'aspetto: un punto e la parola, niente scatola');
+const viste = [scheda({ id: 'a', status: 'busy' }), scheda({ id: 'a', status: 'busy', backgroundWaiting: true, backgroundTaskList: [agente('h1')] }),
+  scheda({ id: 'a', status: 'idle', backgroundTasks: 1, backgroundTaskList: [comando('c')] }), scheda({ id: 'w2', status: 'idle', history: [{ role: 'assistant', content: 'All good here.' }] }),
+  scheda({ id: 'i1', status: 'idle' }), scheda({ id: 'd', status: 'idle', wrappedAt: 5 })];
+eq(viste.map((v) => (v.match(/session-status-label[^>]* data-parola="([^"]*)"/) || [])[1]).join(', '), 'working, subagents, waiting, your move, idle, done', 'ogni etichetta porta la sua parola in data-parola');
+const css = require('./fixtures/sorgenti').cssPagina().replace(/\/\*[\s\S]*?\*\//g, '');
+const regole = css.split('}').map((r) => r.split('{')).filter((r) => r[1] && r[0].includes('.session-status-label'));
+const parole = regole.filter((r) => !r[0].includes('::before'));
+eq(parole.filter((r) => /background|border|box-shadow|padding|opacity/.test(r[1])).map((r) => r[0].trim()).join(), '', 'niente scatola attorno alla parola');
+const punto = (sel) => (regole.find((r) => r[0].trim() === sel + '::before') || [])[1] || '';
+eq(/content:\s*''/.test(punto('.session-status-label')) && /border-radius:\s*50%/.test(punto('.session-status-label')), true, 'il punto davanti alla parola, lista e testata (nessun .session-sub nel selettore)');
+eq(/height:\s*3px/.test(punto('.session-status-label.is-idle')) && /--green.*svg/.test(punto('.session-status-label.is-done')), true, 'idle = trattino, done = punto verde con la spunta');
+eq(/\.session-item[^{}]*\.awaiting::after/.test(css), false, 'il pallino a destra è tolto (doppione del punto)');
+
 console.log('S. il server: chi aspetta chi');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'etichette-'));
 const file = path.join(tmp, 'aperte.json');
