@@ -162,12 +162,12 @@
   z-index: var(--z-popover);
   box-sizing: border-box;
   width: 180px;
-  background: #0a0a1a;
-  border: 1px solid rgba(255,255,255,0.12);
+  background: var(--menu);
+  border: 1px solid rgba(var(--ink-rgb),0.12);
   border-radius: 10px;
   padding: 8px;
   font-size: 12px;
-  color: rgba(255,255,255,0.85);
+  color: rgba(var(--ink-rgb),0.85);
   box-shadow: 0 8px 24px rgba(0,0,0,0.5);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -181,7 +181,7 @@
   border-radius: 8px;
   cursor: pointer;
 }
-#model-pick-popup .mp-row:hover { background: rgba(255,255,255,0.08); }
+#model-pick-popup .mp-row:hover { background: rgba(var(--ink-rgb),0.08); }
 #model-pick-popup .mp-row[data-active="1"] {
   color: var(--green, #4ade80);
   font-weight: 600;
@@ -295,12 +295,12 @@ html:not([data-modalita="offline"]) #app.view-session #toolbar-slot.slot--hidden
 .tool-process-group {
   margin: var(--space-1) 0;
   border-radius: var(--r-sm);
-  border: 1px solid rgba(255,255,255,0.05);
-  background: rgba(255,255,255,0.012);
+  border: 1px solid rgba(var(--ink-rgb),0.05);
+  background: rgba(var(--ink-rgb),0.012);
   overflow: hidden;
   transition: border-color var(--motion-fast) var(--ease-out);
 }
-.tool-process-group:hover { border-color: rgba(255,255,255,0.09); }
+.tool-process-group:hover { border-color: rgba(var(--ink-rgb),0.09); }
 .tool-process-header {
   display: flex;
   align-items: center;
@@ -308,16 +308,16 @@ html:not([data-modalita="offline"]) #app.view-session #toolbar-slot.slot--hidden
   padding: var(--space-1) var(--space-3);
   cursor: pointer;
   font-size: var(--fs-xs);
-  color: rgba(255,255,255,0.4);
+  color: rgba(var(--ink-rgb),0.4);
   -webkit-tap-highlight-color: transparent;
   transition: color var(--motion-fast) var(--ease-out);
 }
-.tool-process-header:hover { color: rgba(255,255,255,0.6); }
+.tool-process-header:hover { color: rgba(var(--ink-rgb),0.6); }
 .tool-process-header:active { opacity: 0.7; }
 .tool-process-arrow {
   font-size: 8px;
   transition: transform var(--motion-base) var(--ease-out);
-  color: rgba(255,255,255,0.3);
+  color: rgba(var(--ink-rgb),0.3);
 }
 .tool-process-open .tool-process-arrow { transform: rotate(90deg); }
 .tool-process-label { font-weight: 500; }
@@ -330,7 +330,7 @@ html:not([data-modalita="offline"]) #app.view-session #toolbar-slot.slot--hidden
 /* #k44g: leggibile (prima bianco al 40% dentro un riquadro al 50%). */
 .tool-process-closed .tool-process-header { color: var(--text-dim); }
 .tool-process-closed {
-  border-color: rgba(255,255,255,0.02);
+  border-color: rgba(var(--ink-rgb),0.02);
 }
 .tool-process-closed .tool-process-header { padding: 3px 10px; }
 
@@ -341,11 +341,11 @@ html:not([data-modalita="offline"]) #app.view-session #toolbar-slot.slot--hidden
   gap: 6px;
   padding: 3px 10px;
   margin: 1px 0;
-  background: rgba(255,255,255,0.015);
-  border: 1px solid rgba(255,255,255,0.04);
+  background: rgba(var(--ink-rgb),0.015);
+  border: 1px solid rgba(var(--ink-rgb),0.04);
   border-radius: 6px;
   font-size: 11px;
-  color: rgba(255,255,255,0.4);
+  color: rgba(var(--ink-rgb),0.4);
   transition: opacity 0.3s, border-color 0.2s, max-height 0.3s;
   max-height: 32px;
   overflow: hidden;
@@ -365,7 +365,7 @@ html:not([data-modalita="offline"]) #app.view-session #toolbar-slot.slot--hidden
   background: rgba(var(--orange-rgb),0.02);
 }
 .tool-activity-card-icon { font-size: 11px; flex-shrink: 0; }
-.tool-activity-card-name { font-weight: 500; color: rgba(255,255,255,0.55); white-space: nowrap; font-size: 11px; }
+.tool-activity-card-name { font-weight: 500; color: rgba(var(--ink-rgb),0.55); white-space: nowrap; font-size: 11px; }
 .tool-activity-card-detail {
   flex: 1;
   overflow: hidden;
@@ -373,7 +373,7 @@ html:not([data-modalita="offline"]) #app.view-session #toolbar-slot.slot--hidden
   white-space: nowrap;
   font-family: monospace;
   font-size: 10px;
-  color: rgba(255,255,255,0.25);
+  color: rgba(var(--ink-rgb),0.25);
 }
 .tool-activity-card-status {
   font-size: 9px;
@@ -385,8 +385,8 @@ html:not([data-modalita="offline"]) #app.view-session #toolbar-slot.slot--hidden
   flex-shrink: 0;
 }
 .tool-activity-card-status.tool-activity-card-done {
-  background: rgba(74,222,128,0.08);
-  color: rgba(74,222,128,0.5);
+  background: rgba(var(--green2-rgb),0.08);
+  color: rgba(var(--green2-rgb),0.5);
 }
 
 /* Tool output content (collapsible) */
@@ -444,15 +444,15 @@ html:not([data-modalita="offline"]) #app.view-session #toolbar-slot.slot--hidden
 
 /* Deploy card — inline marker appended after full-restart reconnect */
 .deploy-card {
-  border-left: 3px solid #8aff8a;
-  background: rgba(138, 255, 138, 0.06);
+  border-left: 3px solid rgb(var(--green3-rgb));
+  background: rgba(var(--green3-rgb), 0.06);
   padding: 10px 14px;
   margin: 12px 0;
   font-family: monospace;
   font-size: 13px;
   border-radius: 4px;
 }
-.deploy-card-header { font-weight: bold; color: #8aff8a; margin-bottom: 6px; }
+.deploy-card-header { font-weight: bold; color: rgb(var(--green3-rgb)); margin-bottom: 6px; }
 .deploy-card-body > div { margin: 2px 0; opacity: 0.9; }
 .deploy-card-sha { opacity: 0.5; font-size: 11px; }
 
@@ -693,7 +693,7 @@ html[data-senza-accesso="si"] #session-list { display: none !important; }
 
 /* «!comando» nella chat (07/11/2026): l'uscita la scrive il PC. server/comando-chat.js */
 .message.comando {
-  background: rgba(4, 2, 14, 0.6);
+  background: rgba(var(--code-rgb), 0.6);
   border: 1px solid rgba(var(--border-rgb), 0.16);
   margin-right: auto;
   border-bottom-left-radius: var(--r-sm);

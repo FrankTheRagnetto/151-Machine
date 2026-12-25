@@ -27,7 +27,7 @@
          [10/11/2026 BATTERIA #txf3] Senza sfocatura: dietro la fascia c'è solo
          lo sfondo fermo, e a 0.96 la sfocatura non si vedeva; costava una
          passata di GPU a ogni fotogramma. */
-      background: rgba(14, 10, 32, 0.96);
+      background: rgba(var(--bar-rgb), 0.96);
       min-height: 50px;
       max-width: 100%;
       overflow: hidden;
@@ -184,7 +184,7 @@
       font-family: 'Cascadia Code', 'Fira Code', monospace;
       font-size: 11px;
       font-weight: 700;
-      color: #fff;
+      color: var(--on-accent);
       background: linear-gradient(135deg, var(--accent), var(--cyan));
       padding: 3px 9px;
       border-radius: 6px;

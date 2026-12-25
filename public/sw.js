@@ -38,6 +38,8 @@ const SHELL_ASSETS = [
   '/css/chat-finestre.css',
   '/css/pannelli-accesso.css',
   '/css/barra-alta-telefono.css',
+  '/css/temi.css',
+  '/js/look.js',
   '/purify.min.js',
   '/marked.min.js',
   // battito.js: prerequisito duro di topbar.js (e di dictation.js). Se il guscio

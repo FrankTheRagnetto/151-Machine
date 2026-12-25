@@ -16,13 +16,13 @@ const blocco = (n, fn) => { try { fn(); } catch (e) { fail++; console.log('  FAI
 const { createAlDirector } = require(path.join(ROOT, 'server/al-director.js'));
 const setupWs = require(path.join(ROOT, 'server/ws-handler.js'));
 
-function mondo({ conDirector = true, directorOccupato = false, consegnaRotta = false, eredi = null, apriErede = null, sfondo = [] } = {}) {
+function mondo({ conDirector = true, directorOccupato = false, consegnaRotta = false, eredi = null, apriErede = null, sfondo = [], primoRifiuto = false } = {}) {
   const mandati = [], fermati = [], attesa = [], piegati = [];
   const sessions = new Map();
   sessions.set('APP1', { id: 'APP1', title: 'Apps', claudeSessionId: 'cl-123', workingDirectory: '/home/x', history: [], manuallyRenamed: true });
   if (conDirector) {
     sessions.set('DIRV', { id: 'DIRV', title: 'Director 40', agentType: 'Director', lastActivity: '2026-11-01T00:00:00Z', history: [], manuallyRenamed: true });
-    sessions.set('DIRN', { id: 'DIRN', title: 'Director 41', agentType: 'Director', lastActivity: '2026-11-10T00:00:00Z', history: [], manuallyRenamed: true });
+    sessions.set('DIRN', { id: 'DIRN', title: 'Director 41', agentType: 'Director', lastActivity: '2026-11-10T00:00:00Z', history: [], manuallyRenamed: true, _fleetStamped: true });
   }
   const manager = {
     sessions,
@@ -30,7 +30,16 @@ function mondo({ conDirector = true, directorOccupato = false, consegnaRotta = f
     stopMessage: () => { fermati.push(1); return true; },
     queueWaitingMessage: (sid, w) => attesa.push({ sid, c: w.content }),
     foldUserMessage: () => { piegati.push(1); return true; },
-    sendMessage: (sid, c, a, o) => { mandati.push({ sid, c, nonce: o && o.nonce }); return { process: {} }; },
+    sendMessage: (sid, c, a, o) => {
+      // #sk34 come session-manager (_enforceOneAlivePerType, _stampFleet): un solo Director acceso, il secondo è rifiutato
+      const s = sessions.get(sid);
+      if (s && (s.agentType === 'Director' || /^\/director\b/.test(c)) && !s._fleetStamped) {
+        if (primoRifiuto || [...sessions.values()].some((x) => x !== s && x._fleetStamped && x.agentType === 'Director')) throw new Error('A Director agent is already alive.');
+        s.agentType = 'Director'; s._fleetStamped = true;
+      }
+      mandati.push({ sid, c, nonce: o && o.nonce });
+      return { process: {} };
+    },
     get: () => ({ backgroundTaskList: sfondo }), // #7bxh: i lavori in sottofondo vivi, come li dà la card
   };
   const ws = setupWs({ on() {} }, {
@@ -41,19 +50,20 @@ function mondo({ conDirector = true, directorOccupato = false, consegnaRotta = f
     globalReplayedSet: new Set(), serverState: {}, SERVER_BOOT: Date.now(),
   });
   let creati = 0;
-  const buttate = [];
+  const buttate = [], cestino = new Map(), ordine = [];
   const ad = createAlDirector({
     manager, eredi, apriErede,
-    elimina: (id) => { buttate.push(id); sessions.delete(id); },
+    elimina: (id) => { buttate.push(id); ordine.push('chiuso ' + id); cestino.set(id, sessions.get(id)); sessions.delete(id); },
+    ripristina: (id) => { if (!cestino.has(id)) throw new Error('not in trash'); sessions.set(id, cestino.get(id)); cestino.delete(id); },
     consegna: consegnaRotta ? () => 'errore' : (sid, t, n) => ws.consegnaDalServer(sid, t, n, [], { aspetta: true }), // come index.js
     creaSessione: () => {
-      creati++;
-      const s = { id: 'NUOVO', title: 'Director', history: [], manuallyRenamed: true };
+      creati++; ordine.push('nato NUOVO');
+      const s = { id: 'NUOVO', title: 'Director', agentType: 'Director', history: [], manuallyRenamed: true };
       sessions.set('NUOVO', s);
       return s;
     },
   });
-  return { ad, mandati, creati: () => creati, buttate, sessions, fermati, attesa, piegati };
+  return { ad, mandati, creati: () => creati, buttate, ordine, sessions, fermati, attesa, piegati };
 }
 
 blocco('A', () => {
@@ -395,7 +405,7 @@ blocco('S', () => {
   const due = mondoEredi();
   due.ad.wrapDaSolo('APP1', wrapCon([EREDE, EREDE.replace('/apps', '/games')]));
   ok(!due.aperti.length && /HEIR NOT OPENED by the Machine: 2 different heir blocks/.test(due.mandati[0].c), 'S. due blocchi diversi: nessun erede');
-  // la cintura dei 45 minuti: l'erede (nato dallo stesso blocco) che richiude subito non ne apre un altro
+  // la cintura dei 20 minuti: l'erede (nato dallo stesso blocco) che richiude subito non ne apre un altro
   const m = mondoEredi();
   m.ad.wrapDaSolo('APP1', wrapCon([EREDE]));
   m.sessions.set('APP2', { id: 'APP2', title: 'Apps 2', history: [] });
@@ -406,7 +416,7 @@ blocco('S', () => {
   m.sessions.set('APP3', { id: 'APP3', title: 'Apps 3', history: [] });
   m.orologio.t += PAUSA_MS;
   m.ad.wrapDaSolo('APP3', wrapCon([EREDE + '\nGià speso: un\'ora.']));
-  ok(m.aperti.length === 2 && m.aperti[1].origine === 'APP3', 'S. passati i 45 minuti si riapre');
+  ok(m.aperti.length === 2 && m.aperti[1].origine === 'APP3', 'S. passati i 20 minuti si riapre');
   m.sessions.set('APP4', { id: 'APP4', title: 'Games', history: [] });
   m.ad.wrapDaSolo('APP4', wrapCon(['/games Continua il giro di projects/game-studio.md: #v2yy']));
   ok(m.aperti.length === 3, 'S. un\'altra scheda nello stesso minuto non è un giro impazzito');
@@ -418,7 +428,8 @@ blocco('T', () => {
   const m = mondoEredi();
   const r = m.ad.wrapDaSolo('DIRN', DIR);
   ok(r.ok && m.creati() === 1 && m.mandati.length === 1 && m.mandati[0].sid === 'NUOVO' && m.mandati[0].c === '/director', 'T. Director che riparte: nasce un Director nuovo col suo blocco');
-  ok(r.buttata && m.buttate[0] === 'DIRN' && !m.aperti.length && m.righe().pop().stato === 'aperta' && m.righe().pop().erede === 'NUOVO', 'T. il vecchio va nel cestino dopo, il registro lo segna');
+  ok(r.buttata && m.buttate[0] === 'DIRN' && !m.aperti.length && m.righe().pop().stato === 'aperta' && m.righe().pop().erede === 'NUOVO', 'T. il vecchio va nel cestino, il registro lo segna');
+  ok(m.ordine.join() === 'chiuso DIRN,nato NUOVO', 'T. #sk34 prima si chiude il vecchio, poi nasce il nuovo (al contrario è rifiutato e il prompt perso)');
   const n = mondoEredi();
   ok(n.ad.wrapDaSolo('DIRN', 'All good.\n\n**Finished:** x\n**From you:** nothing').errore === 'gia-director' && !n.creati(), 'T. un Director che non riparte resta com\'era: niente');
   const o = mondoEredi({ directorOccupato: true });
@@ -427,6 +438,26 @@ blocco('T', () => {
   const x = mondoEredi();
   const rx = x.ad.wrapDaSolo('DIRN', DIR.replace('/director', EREDE));
   ok(!rx.ok && !x.creati() && !x.buttate.length && /Director/.test(rx.errore), 'T. l\'erede di un Director è un Director: un altro blocco non apre niente e non butta niente');
+});
+
+blocco('V', () => {
+  // #sk34 (25/12/2026 13:21): l'erede del Director rifiutato, il wrap di un'altra sessione finito su di lui.
+  const DIR = 'Handoff written.\n\n```\n/director Leggi il passaggio.\n```\n\n' + RIPARTE;
+  const m = mondoEredi({ primoRifiuto: true });
+  const r = m.ad.wrapDaSolo('DIRN', DIR);
+  ok(!r.ok && m.sessions.has('DIRN') && !m.sessions.has('NUOVO') && !m.mandati.length, 'V. il nuovo non parte: via il nato a vuoto, il vecchio Director torna');
+  ok(m.righe().pop().stato === 'non-aperta' && /old Director is back/.test(r.errore), 'V. e il registro dice perché');
+  const o = mondo(); // un Director nato e mai partito, più recente di quello vivo
+  o.sessions.set('ORFANO', { id: 'ORFANO', title: 'Director', agentType: 'Director', lastActivity: '2026-12-25T12:21:26Z', history: [] });
+  const ro = o.ad.wrapDaSolo('APP1', 'Saved.\n\nThis session: DELETE — done, delete me');
+  ok(ro.ok && ro.directorId === 'DIRN' && ro.buttata, 'V. il wrap va al Director vivo, non a quello mai partito');
+  // il server cade fra la chiusura del vecchio e la nascita del nuovo: all'avvio nasce, col suo blocco
+  const file = path.join(TMP_EREDI, 'dir-a-meta.jsonl');
+  fs.writeFileSync(file, JSON.stringify({ t: '2026-12-25T12:21:26.794Z', vecchia: 'DIRX', titolo: 'Director 210', scheda: 'director', segno: null, squadra: 'director', stato: 'in-corso', prompt: '/director Leggi il passaggio.' }) + '\n');
+  const a = mondoEredi({ file, conDirector: false });
+  a.ad.riprendiEredi();
+  ok(a.creati() === 1 && a.mandati.length === 1 && a.mandati[0].c === '/director Leggi il passaggio.' && !a.aperti.length && a.righe().pop().stato === 'aperta',
+    'V. caduta a metà: all\'avvio il Director nuovo nasce col suo blocco, una volta');
 });
 
 blocco('U', () => {

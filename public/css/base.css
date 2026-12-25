@@ -2,7 +2,7 @@
     * { margin: 0; padding: 0; box-sizing: border-box; }
     button, input, textarea, select { font-family: inherit; }
 
-    :root {
+    :root, [data-look="Purple"] { /* Purple = questi valori; gli altri temi in temi.css (#77sw) */
       /* === SAFE AREA — works on iOS via env(), on Android via JS-injected var === */
       --top-inset: max(env(safe-area-inset-top, 0px), var(--android-inset-top, 0px));
       --bottom-inset: env(safe-area-inset-bottom, 0px);
@@ -13,10 +13,10 @@
       /* === PALETTE (default: Purple Cosmos) === */
       --bg: #08061a;
       --bg-deep: #060414;
-      --surface: rgba(14, 10, 32, 0.75);
-      --surface2: rgba(26, 18, 56, 0.45);
-      --surface-tool: rgba(18, 12, 40, 0.7);
-      --surface-code: rgba(4, 2, 14, 0.92);
+      --surface: rgba(var(--surface-rgb), 0.75);
+      --surface2: rgba(var(--surface2-rgb), 0.45);
+      --surface-tool: rgba(var(--surface3-rgb), 0.7);
+      --surface-code: rgba(var(--code-rgb), 0.92);
       --border: rgba(var(--border-rgb), 0.15);
       --border-bright: rgba(var(--border-rgb), 0.3);
       --text: #e8e4f4;
@@ -35,10 +35,29 @@
       --obsidian-rgb: 127, 109, 242;
       --claude-orange: #e8875f; /* #cl09: done by Claude (Today's orange tick); --orange is amber */
       --red: #f87171;
+      /* [25/12/2026 #77sw] Ogni colore della pagina ha un nome, così un tema (css/temi.css) li
+         cambia tutti: un colore nuovo scritto fisso in un css = rosso (tests/look.test.js). */
+      --surface-rgb: 14, 10, 32;   --surface2-rgb: 26, 18, 56;  --surface3-rgb: 18, 12, 40;
+      --side-rgb: 8, 6, 22;        /* le due barre laterali */
+      --bar-rgb: 14, 10, 32;       /* la testata, il menu dei comandi */
+      --win-rgb: 14, 8, 32;        --win2-rgb: 18, 10, 40;      --win3-rgb: 20, 12, 44;   --win4-rgb: 6, 4, 26;
+      --menu: #0a0a1a;             --sheet: #0d0a24;            --field-rgb: 15, 23, 42;
+      --box1-rgb: 20, 14, 44;      --box2-rgb: 10, 7, 26;       --box3-rgb: 28, 18, 60;   --box4-rgb: 14, 10, 36; /* la casella */
+      --claude-rgb: 14, 10, 32;    --system-rgb: 20, 15, 40;    --claude-text: var(--text);
+      --me-rgb: 120, 70, 230;      --me2-rgb: 100, 50, 200;     --me-text: #ffffff;
+      --code-rgb: 4, 2, 14;        --code2-rgb: 6, 4, 16;       --code3-rgb: 28, 16, 56;  --code-word: #2dd4bf;
+      --ink-rgb: 255, 255, 255;    /* i veli: righe, bottoni, passaggi del mouse */
+      --text-strong: #ffffff;      --text2: #c8c8d6;            --text3: #cdc7e0;
+      --dim2: #9a9ab0;             --dim3: #8a8aa0;             --dim4: #9086b4;          --dim5: #c3b8ea;
+      --muted-rgb: 148, 163, 184;  --muted2-rgb: 203, 213, 225;
+      --on-accent: #ffffff;        --accent-deep-rgb: 109, 40, 217;
+      --green2-rgb: 74, 222, 128;  --green3-rgb: 138, 255, 138; --danger-rgb: 239, 68, 68;
+      --glow1-rgb: 120, 60, 220;   --glow2-rgb: 30, 180, 200;   --glow3-rgb: 180, 100, 255;
+      --glow4-rgb: 80, 40, 160;    --glow5-rgb: 167, 139, 250;  --glow6-rgb: 45, 212, 191;
       --radius: 18px;
       /* Ambient blob colors (themeable) */
-      --blob-top: rgba(var(--accent-bright-rgb),0.07);
-      --blob-bottom: rgba(var(--teal-rgb),0.05);
+      --blob-top: rgba(var(--glow5-rgb),0.07);
+      --blob-bottom: rgba(var(--glow6-rgb),0.05);
       /* RGB channels for themed opacity — usage: rgba(var(--accent-rgb), 0.15) */
       --accent-rgb: 139, 92, 246;
       --border-rgb: 130, 100, 220;
@@ -172,10 +191,10 @@
       pointer-events: none;
       z-index: 0;
       background:
-        radial-gradient(ellipse at 75% 5%, rgba(120,60,220,0.1) 0%, transparent 50%),
-        radial-gradient(ellipse at 15% 85%, rgba(30,180,200,0.07) 0%, transparent 45%),
-        radial-gradient(circle at 90% 60%, rgba(180,100,255,0.04) 0%, transparent 35%),
-        radial-gradient(circle at 5% 30%, rgba(80,40,160,0.05) 0%, transparent 30%);
+        radial-gradient(ellipse at 75% 5%, rgba(var(--glow1-rgb),0.1) 0%, transparent 50%),
+        radial-gradient(ellipse at 15% 85%, rgba(var(--glow2-rgb),0.07) 0%, transparent 45%),
+        radial-gradient(circle at 90% 60%, rgba(var(--glow3-rgb),0.04) 0%, transparent 35%),
+        radial-gradient(circle at 5% 30%, rgba(var(--glow4-rgb),0.05) 0%, transparent 30%);
     }
 
     /* [23/12/2026 #tx3d] «Riduci movimento» acceso sul dispositivo: niente si muove, da nessuna parte

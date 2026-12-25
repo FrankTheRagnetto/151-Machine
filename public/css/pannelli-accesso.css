@@ -47,7 +47,7 @@
       /* #ca07 (il proprietario 07/12 notte): stessa presa della barra sinistra (280). */
       width: 280px;
       max-width: 85vw;
-      background: rgba(8, 6, 22, 0.92);
+      background: rgba(var(--side-rgb), 0.92);
       backdrop-filter: blur(24px);
       -webkit-backdrop-filter: blur(24px);
       border-left: 1px solid rgba(var(--border-rgb), 0.1);
@@ -97,7 +97,7 @@
       flex-shrink: 0;
       line-height: 1;
     }
-    #apps-back:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+    #apps-back:hover { color: var(--text); background: rgba(var(--ink-rgb),0.06); }
     #apps-close {
       background: none;
       border: none;
@@ -108,7 +108,7 @@
       border-radius: 6px;
       transition: all 0.15s;
     }
-    #apps-close:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+    #apps-close:hover { color: var(--text); background: rgba(var(--ink-rgb),0.06); }
     /* Fixed action tiles — square, 2×2 grid, deliberately distinct from the
        app cards below (rows). Backup / Obsidian / Pulizia / Update. */
     #apps-actions {
@@ -135,25 +135,25 @@
     .apps-group { display: flex; flex-direction: column; gap: 6px; }
     /* One hairline BETWEEN each group (mine|school, school|system) — not before
        the first and not trailing at the very bottom. */
-    .apps-group + .apps-group { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.07); }
+    .apps-group + .apps-group { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(var(--ink-rgb),0.07); }
 
     /* System = grey. */
-    .apps-group-system .apps-card { background: rgba(255,255,255,0.025); border-color: rgba(255,255,255,0.05); padding: 9px 12px; }
-    .apps-group-system .apps-card:hover { background: rgba(255,255,255,0.05); }
-    .apps-group-system .apps-card-icon { color: #9a9ab0; }
-    .apps-group-system .apps-card-name { color: #c8c8d6; }
-    .apps-group-system .apps-card-desc { color: #8a8aa0; }   /* 12/10: #6d6d82 = 3,9:1 */
+    .apps-group-system .apps-card { background: rgba(var(--ink-rgb),0.025); border-color: rgba(var(--ink-rgb),0.05); padding: 9px 12px; }
+    .apps-group-system .apps-card:hover { background: rgba(var(--ink-rgb),0.05); }
+    .apps-group-system .apps-card-icon { color: var(--dim2); }
+    .apps-group-system .apps-card-name { color: var(--text2); }
+    .apps-group-system .apps-card-desc { color: var(--dim3); }   /* 12/10: #6d6d82 = 3,9:1 */
 
     /* Report modal for the mechanical utilities (update / cleanup / obsidian). */
     #report-modal { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: flex-end; justify-content: center; }
     #report-modal .report-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(2px); }
     #report-modal .report-sheet { position: relative; width: 100%; max-width: 640px; max-height: 82vh; display: flex; flex-direction: column;
-      background: #0d0a24; border: 1px solid rgba(var(--accent-bright-rgb),0.18); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 40px rgba(0,0,0,0.5); }
-    #report-modal .report-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid rgba(255,255,255,0.07);
+      background: var(--sheet); border: 1px solid rgba(var(--accent-bright-rgb),0.18); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 40px rgba(0,0,0,0.5); }
+    #report-modal .report-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid rgba(var(--ink-rgb),0.07);
       font-size: 15px; font-weight: 650; color: var(--text); }
-    #report-modal .report-close { background: none; border: none; color: #9086b4; font-size: 24px; line-height: 1; cursor: pointer; padding: 0 4px; }
+    #report-modal .report-close { background: none; border: none; color: var(--dim4); font-size: 24px; line-height: 1; cursor: pointer; padding: 0 4px; }
     #report-modal .report-body { margin: 0; padding: 16px 18px calc(env(safe-area-inset-bottom) + 20px); overflow: auto; -webkit-overflow-scrolling: touch;
-      font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; line-height: 1.55; color: #cdc7e0; white-space: pre-wrap; word-break: break-word; }
+      font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; line-height: 1.55; color: var(--text3); white-space: pre-wrap; word-break: break-word; }
 
     .apps-card {
       display: flex;
@@ -176,11 +176,11 @@
 
     /* Gray — Calendar */
     .apps-card[data-plugin-id="calendar"] {
-      background: rgba(255, 255, 255, 0.04);
-      border-color: rgba(255, 255, 255, 0.08);
+      background: rgba(var(--ink-rgb), 0.04);
+      border-color: rgba(var(--ink-rgb), 0.08);
     }
-    .apps-card[data-plugin-id="calendar"]:hover { background: rgba(255, 255, 255, 0.08); }
-    .apps-card[data-plugin-id="calendar"] .apps-card-icon { color: rgba(255, 255, 255, 0.55); }
+    .apps-card[data-plugin-id="calendar"]:hover { background: rgba(var(--ink-rgb), 0.08); }
+    .apps-card[data-plugin-id="calendar"] .apps-card-icon { color: rgba(var(--ink-rgb), 0.55); }
     .apps-card-info { flex: 1; min-width: 0; }
     .apps-card-name { font-size: 13px; font-weight: 600; color: var(--text); }
     .apps-card-desc { font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -318,7 +318,7 @@
     /* Server config overlay */
     #server-config-overlay {
       position: fixed; inset: 0; z-index: 100000;
-      background: rgba(6, 4, 26, 0.92);
+      background: rgba(var(--win4-rgb), 0.92);
       display: flex; align-items: center; justify-content: center;
       -webkit-backdrop-filter: blur(12px);
       backdrop-filter: blur(12px);

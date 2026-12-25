@@ -1,0 +1,89 @@
+/* temi.css — i temi pronti di Look (il proprietario 25/12/2026, #77sw: «Let's do those four to start»).
+ * Purple è base.css, senza un nome cambiato; qui gli altri tre, coi 72 nomi di colore di base.css
+ * ciascuno, valori scelti a mano: nessuno si ricava da un altro (--accent-rgb è più vivo di --accent).
+ * Vale su qualunque elemento con data-look="…": la pagina intera (js/look.js) e le anteprime del pannello.
+ * Fuori apposta: i colori degli agenti (--agent-*) e --claude-orange. Prova: tests/look.test.js. */
+
+/* rosso */
+[data-look="Crimson"] {
+  --bg: #0c0c0e; --bg-deep: #070708; --menu: #161619;
+  --sheet: #141417; --surface-rgb: 26, 26, 30; --surface2-rgb: 44, 44, 50;
+  --surface3-rgb: 32, 32, 37; --side-rgb: 14, 14, 16; --bar-rgb: 20, 20, 23;
+  --field-rgb: 38, 38, 44; --win-rgb: 24, 24, 27; --win2-rgb: 28, 28, 32;
+  --win3-rgb: 34, 34, 39; --win4-rgb: 13, 13, 15; --box1-rgb: 38, 38, 43;
+  --box2-rgb: 19, 19, 21; --box3-rgb: 48, 48, 54; --box4-rgb: 25, 25, 28;
+  --claude-rgb: 34, 34, 38; --system-rgb: 38, 38, 43; --me-rgb: 240, 40, 63;
+  --me2-rgb: 200, 30, 60; --me-text: #ffffff; --claude-text: #ececef;
+  --text: #ececef; --text-strong: #ffffff; --text2: #cfcfd5;
+  --text3: #d8d8dd; --text-dim: #a9a9b2; --dim2: #9f9fa9;
+  --dim3: #90909b; --dim4: #9797a1; --dim5: #c6c6cf;
+  --muted-rgb: 156, 156, 166; --muted2-rgb: 210, 210, 217; --accent: #ff8088;
+  --accent-rgb: 234, 43, 66; --accent-bright: #ff9ca2; --accent-bright-rgb: 255, 156, 162;
+  --accent-deep-rgb: 163, 22, 44; --glow-rgb: 224, 58, 76; --on-accent: #1c0407;
+  --accent2: #ffffff; --border-rgb: 125, 125, 136; --ink-rgb: 255, 255, 255;
+  --code-rgb: 6, 6, 7; --code2-rgb: 9, 9, 10; --code3-rgb: 39, 39, 44;
+  --text-code: #e2e2e7; --code-word: #a9cfe8; --glow1-rgb: 92, 20, 32;
+  --glow2-rgb: 34, 48, 58; --glow3-rgb: 92, 20, 32; --glow4-rgb: 42, 12, 18;
+  --glow5-rgb: 138, 36, 48; --glow6-rgb: 44, 66, 80; --cyan: #a9cfe8;
+  --cyan-rgb: 169, 207, 232; --teal-rgb: 169, 207, 232; --green: #94d38f;
+  --green-rgb: 148, 211, 143; --green2-rgb: 148, 211, 143; --green3-rgb: 148, 211, 143;
+  --orange: #ffb84a; --orange-rgb: 255, 184, 74; --gold: #f5c542;
+  --gold-rgb: 245, 197, 66; --red: #ff3345; --red-rgb: 255, 51, 69;
+  --danger-rgb: 255, 51, 69; --obsidian: #b9a9d9; --obsidian-rgb: 185, 169, 217;
+}
+
+/* blu */
+[data-look="Tide"] {
+  --bg: #0c0c0e; --bg-deep: #070708; --menu: #161619;
+  --sheet: #141417; --surface-rgb: 26, 26, 30; --surface2-rgb: 44, 44, 50;
+  --surface3-rgb: 32, 32, 37; --side-rgb: 14, 14, 16; --bar-rgb: 20, 20, 23;
+  --field-rgb: 38, 38, 44; --win-rgb: 24, 24, 27; --win2-rgb: 28, 28, 32;
+  --win3-rgb: 34, 34, 39; --win4-rgb: 13, 13, 15; --box1-rgb: 38, 38, 43;
+  --box2-rgb: 19, 19, 21; --box3-rgb: 48, 48, 54; --box4-rgb: 25, 25, 28;
+  --claude-rgb: 34, 34, 38; --system-rgb: 38, 38, 43; --me-rgb: 47, 125, 255;
+  --me2-rgb: 31, 98, 216; --me-text: #ffffff; --claude-text: #ececef;
+  --text: #ececef; --text-strong: #ffffff; --text2: #cfcfd5;
+  --text3: #d8d8dd; --text-dim: #a9a9b2; --dim2: #9f9fa9;
+  --dim3: #90909b; --dim4: #9797a1; --dim5: #c6c6cf;
+  --muted-rgb: 156, 156, 166; --muted2-rgb: 210, 210, 217; --accent: #6ea6ff;
+  --accent-rgb: 47, 116, 245; --accent-bright: #94bdff; --accent-bright-rgb: 148, 189, 255;
+  --accent-deep-rgb: 26, 76, 174; --glow-rgb: 63, 127, 234; --on-accent: #04102a;
+  --accent2: #ffffff; --border-rgb: 122, 127, 140; --ink-rgb: 255, 255, 255;
+  --code-rgb: 6, 6, 7; --code2-rgb: 9, 9, 10; --code3-rgb: 39, 39, 44;
+  --text-code: #e2e2e7; --code-word: #e6d3b3; --glow1-rgb: 20, 48, 92;
+  --glow2-rgb: 51, 48, 42; --glow3-rgb: 20, 48, 92; --glow4-rgb: 12, 26, 48;
+  --glow5-rgb: 36, 80, 138; --glow6-rgb: 74, 68, 54; --cyan: #e6d3b3;
+  --cyan-rgb: 230, 211, 179; --teal-rgb: 230, 211, 179; --green: #9fcfae;
+  --green-rgb: 159, 207, 174; --green2-rgb: 159, 207, 174; --green3-rgb: 159, 207, 174;
+  --orange: #ffb84a; --orange-rgb: 255, 184, 74; --gold: #f5c542;
+  --gold-rgb: 245, 197, 66; --red: #ff5a66; --red-rgb: 255, 90, 102;
+  --danger-rgb: 255, 90, 102; --obsidian: #b9a9d9; --obsidian-rgb: 185, 169, 217;
+}
+
+/* verde */
+[data-look="Moss"] {
+  --bg: #0c0c0e; --bg-deep: #070708; --menu: #161619;
+  --sheet: #141417; --surface-rgb: 26, 26, 30; --surface2-rgb: 44, 44, 50;
+  --surface3-rgb: 32, 32, 37; --side-rgb: 14, 14, 16; --bar-rgb: 20, 20, 23;
+  --field-rgb: 38, 38, 44; --win-rgb: 24, 24, 27; --win2-rgb: 28, 28, 32;
+  --win3-rgb: 34, 34, 39; --win4-rgb: 13, 13, 15; --box1-rgb: 38, 38, 43;
+  --box2-rgb: 19, 19, 21; --box3-rgb: 48, 48, 54; --box4-rgb: 25, 25, 28;
+  --claude-rgb: 34, 34, 38; --system-rgb: 38, 38, 43; --me-rgb: 79, 168, 58;
+  --me2-rgb: 47, 138, 74; --me-text: #ffffff; --claude-text: #ececef;
+  --text: #ececef; --text-strong: #ffffff; --text2: #cfcfd5;
+  --text3: #d8d8dd; --text-dim: #a9a9b2; --dim2: #9f9fa9;
+  --dim3: #90909b; --dim4: #9797a1; --dim5: #c6c6cf;
+  --muted-rgb: 156, 156, 166; --muted2-rgb: 210, 210, 217; --accent: #8fd672;
+  --accent-rgb: 88, 176, 64; --accent-bright: #aee597; --accent-bright-rgb: 174, 229, 151;
+  --accent-deep-rgb: 44, 106, 34; --glow-rgb: 95, 174, 72; --on-accent: #08160a;
+  --accent2: #ffffff; --border-rgb: 125, 131, 125; --ink-rgb: 255, 255, 255;
+  --code-rgb: 6, 6, 7; --code2-rgb: 9, 9, 10; --code3-rgb: 39, 39, 44;
+  --text-code: #e2e2e7; --code-word: #a9cfe8; --glow1-rgb: 28, 68, 24;
+  --glow2-rgb: 34, 48, 58; --glow3-rgb: 28, 68, 24; --glow4-rgb: 14, 36, 16;
+  --glow5-rgb: 56, 112, 44; --glow6-rgb: 44, 66, 80; --cyan: #a9cfe8;
+  --cyan-rgb: 169, 207, 232; --teal-rgb: 169, 207, 232; --green: #62d8bd;
+  --green-rgb: 98, 216, 189; --green2-rgb: 98, 216, 189; --green3-rgb: 98, 216, 189;
+  --orange: #ffb84a; --orange-rgb: 255, 184, 74; --gold: #f5c542;
+  --gold-rgb: 245, 197, 66; --red: #ff6464; --red-rgb: 255, 100, 100;
+  --danger-rgb: 255, 100, 100; --obsidian: #b9a9d9; --obsidian-rgb: 185, 169, 217;
+}

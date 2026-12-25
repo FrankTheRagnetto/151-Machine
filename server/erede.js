@@ -9,8 +9,8 @@
 // Le guardie:
 //   - un erede per sessione vecchia, per sempre (registro ~/.151machine/fleet/eredi.jsonl);
 //   - mai due blocchi diversi nello stesso wrap (due eredi);
-//   - 45 minuti fra due eredi della stessa scheda e dello stesso segno: una sessione piena ci
-//     mette più di un'ora a riempirsi (la più svelta 1,3 h), prima è un giro impazzito;
+//   - 20 minuti fra due eredi della stessa scheda e dello stesso segno: la sessione piena più
+//     svelta ci ha messo 37 minuti (#zs5u, 25/12, e coi 45 di prima fu rifiutata); prima è un giro impazzito;
 //   - una riga lasciata a metà da un riavvio (in-corso, senza esito) si riprende all'avvio.
 // Prova: blocchi P-S di tests/al-director.test.js.
 const fs = require('fs');
@@ -18,7 +18,7 @@ const os = require('os');
 const path = require('path');
 
 const REGISTRO = path.join(os.homedir(), '.151machine', 'fleet', 'eredi.jsonl');
-const PAUSA_MS = 45 * 60 * 1000;
+const PAUSA_MS = 20 * 60 * 1000;
 const RIGA_EREDE = /^\s*\**\s*This session\s*:\s*\**\s*DELETE\b.*\brestart, heir above\b\W*$/;
 const TESTA = /^\/([a-z0-9][a-z0-9-]{0,40})\s+Continua il giro di projects\/([\w.-]+)\.md(?![\w.-])/;
 const TESTA_DIRECTOR = /^\/director(?=\s|$)/;
@@ -77,7 +77,7 @@ function createEredi({ file = REGISTRO, ora = () => Date.now() } = {}) {
       && adesso - new Date(r.t).getTime() < PAUSA_MS).pop();
     if (vicina) {
       const min = Math.max(1, Math.round((adesso - new Date(vicina.t).getTime()) / 60000));
-      return { aperto: false, giro: true, perche: 'an heir of projects/' + b.scheda + '.md' + (b.segno ? ' #' + b.segno : '') + ' was opened only ' + min + ' min ago (under 45): looks like a restart loop' };
+      return { aperto: false, giro: true, perche: 'an heir of projects/' + b.scheda + '.md' + (b.segno ? ' #' + b.segno : '') + ' was opened only ' + min + ' min ago (under ' + PAUSA_MS / 60000 + '): looks like a restart loop' };
     }
     const base = { vecchia: origine.id, titolo: origine.title || null, scheda: b.scheda, segno: b.segno, squadra: b.squadra };
     scrivi({ ...base, stato: 'in-corso', prompt: b.prompt });
@@ -86,7 +86,7 @@ function createEredi({ file = REGISTRO, ora = () => Date.now() } = {}) {
 
   function chiudi(base, prompt, origine, apri) {
     let r;
-    try { r = apri(prompt, origine) || { ok: false, errore: 'nessun esito' }; } catch (e) { r = { ok: false, errore: e && e.message || String(e) }; }
+    try { r = apri(prompt, origine, base.squadra) || { ok: false, errore: 'nessun esito' }; } catch (e) { r = { ok: false, errore: e && e.message || String(e) }; }
     if (r.ok) { scrivi({ ...base, stato: 'aperta', erede: r.id }); return { aperto: true, id: r.id }; }
     scrivi({ ...base, stato: 'non-aperta', perche: String(r.errore || 'errore') });
     return { aperto: false, perche: String(r.errore || 'errore') };
@@ -101,7 +101,7 @@ function createEredi({ file = REGISTRO, ora = () => Date.now() } = {}) {
     for (const r of ultime.values()) {
       if (r.stato !== 'in-corso' || typeof r.prompt !== 'string') continue;
       const base = { vecchia: r.vecchia, titolo: r.titolo || null, scheda: r.scheda, segno: r.segno, squadra: r.squadra };
-      out.push({ vecchia: r.vecchia, titolo: r.titolo || null, ...chiudi(base, r.prompt, trovaOrigine(r.vecchia) || { id: r.vecchia }, apri) });
+      out.push({ vecchia: r.vecchia, titolo: r.titolo || null, squadra: r.squadra, ...chiudi(base, r.prompt, trovaOrigine(r.vecchia) || { id: r.vecchia }, apri) });
     }
     return out;
   }

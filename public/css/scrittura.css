@@ -8,14 +8,14 @@
       margin-bottom: calc(max(12px, var(--bottom-inset)) + var(--keyboard-height, 0px));
       /* [10/11/2026 BATTERIA #txf3] Senza sfocatura: il riquadro non sta
          sopra la chat (è sotto, nella colonna), dietro c'è solo lo sfondo fermo. */
-      background: linear-gradient(180deg, rgba(20, 14, 44, 0.72), rgba(10, 7, 26, 0.78));
+      background: linear-gradient(180deg, rgba(var(--box1-rgb), 0.72), rgba(var(--box2-rgb), 0.78));
       border: 1px solid rgba(var(--border-rgb), 0.22);
       border-radius: 24px;
       padding: 6px 6px 6px 12px;
       position: relative;
       max-width: 100%;
       overflow: visible;
-      box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      box-shadow: var(--shadow-md), inset 0 1px 0 rgba(var(--ink-rgb), 0.04);
       transition: margin-bottom 0.15s ease,
                   border-color var(--motion-base) var(--ease-out),
                   box-shadow var(--motion-base) var(--ease-out),
@@ -24,11 +24,11 @@
 
     #input-area.focused {
       border-color: rgba(var(--accent-bright-rgb), 0.45);
-      background: linear-gradient(180deg, rgba(28, 18, 60, 0.78), rgba(14, 10, 36, 0.82));
+      background: linear-gradient(180deg, rgba(var(--box3-rgb), 0.78), rgba(var(--box4-rgb), 0.82));
       box-shadow: var(--shadow-lg),
                   0 0 0 1px rgba(var(--accent-bright-rgb), 0.15),
                   0 0 24px rgba(var(--accent-bright-rgb), 0.18),
-                  inset 0 1px 0 rgba(255, 255, 255, 0.06);
+                  inset 0 1px 0 rgba(var(--ink-rgb), 0.06);
     }
 
     #attachment-bar {
@@ -107,8 +107,8 @@
       min-width: 44px;
       touch-action: manipulation;
       border-radius: 50%;
-      border: 1px solid rgba(239, 68, 68, 0.38);
-      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid rgba(var(--danger-rgb), 0.38);
+      background: rgba(var(--danger-rgb), 0.2);
       color: var(--red);
       font-size: 14px;
       cursor: pointer;
@@ -119,7 +119,7 @@
       transition: all 0.2s ease;
       opacity: 1;
     }
-    #stop-btn:active { transform: scale(0.88); background: rgba(239, 68, 68, 0.25); }
+    #stop-btn:active { transform: scale(0.88); background: rgba(var(--danger-rgb), 0.25); }
 
     /* V3 — Separate Mic and Send buttons (always visible) */
     #mic-btn {
@@ -142,8 +142,8 @@
     }
     #mic-btn:active { transform: scale(0.88); opacity: 1; }
     #mic-btn.recording {
-      background: rgba(239, 68, 68, 0.2);
-      border-color: rgba(239, 68, 68, 0.3);
+      background: rgba(var(--danger-rgb), 0.2);
+      border-color: rgba(var(--danger-rgb), 0.3);
       color: var(--red);
       opacity: 1;
       animation: micPulse 1.2s ease-in-out infinite;
@@ -185,7 +185,7 @@
       border-radius: 50%;
       background: var(--red, #ef4444);
       top: 4px; right: 4px;
-      box-shadow: 0 0 6px rgba(239,68,68,0.8);
+      box-shadow: 0 0 6px rgba(var(--danger-rgb),0.8);
       animation: micDot 1s ease-in-out infinite;
     }
     #mic-btn { position: relative; }
@@ -217,7 +217,7 @@
       opacity: 0.85;
     }
     #send-btn-new.has-text {
-      background: linear-gradient(135deg, var(--accent), #8b5cf6);
+      background: linear-gradient(135deg, var(--accent), rgb(var(--accent-rgb)));
       border-color: transparent;
       color: white;
       box-shadow: 0 4px 20px rgba(var(--accent-bright-rgb), 0.45),
@@ -256,7 +256,7 @@
       position: absolute;
       bottom: 6px;
       right: 44px;
-      background: rgba(14, 8, 32, 0.8);
+      background: rgba(var(--win-rgb), 0.8);
       border: 1px solid rgba(var(--accent-rgb), 0.15);
       color: var(--text-dim);
       width: 28px;
@@ -295,7 +295,7 @@
       position: absolute;
       bottom: 6px;
       right: 80px;
-      background: rgba(14, 8, 32, 0.8);
+      background: rgba(var(--win-rgb), 0.8);
       border: 1px solid rgba(var(--accent-rgb), 0.15);
       color: var(--text-dim);
       width: 28px;
@@ -367,7 +367,7 @@
       max-height: min(40vh, 260px);
       overflow-y: auto;
       overflow-x: hidden;
-      background: rgb(14, 10, 32);
+      background: rgb(var(--bar-rgb));
       border: 1px solid var(--border);
       border-radius: var(--radius);
       margin-bottom: 6px;
@@ -397,7 +397,7 @@
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--text-dim);
-      background: rgb(14, 10, 32);
+      background: rgb(var(--bar-rgb));
       border-bottom: 1px solid var(--border);
       z-index: 1;
     }
@@ -405,7 +405,7 @@
     .command-item {
       padding: 6px 10px;
       cursor: pointer;
-      border-bottom: 1px solid rgba(255,255,255,0.04);
+      border-bottom: 1px solid rgba(var(--ink-rgb),0.04);
       transition: background 0.1s ease;
     }
 

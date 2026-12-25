@@ -60,7 +60,7 @@
   padding: var(--space-2, 8px) var(--space-4, 16px);
   border-radius: var(--r-sm, 6px);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--ink-rgb), 0.04);
   color: var(--text, #e8e4f4);
   font-family: inherit;
   font-size: var(--fs-sm, 13px);
@@ -69,7 +69,7 @@
   transition: background var(--motion-fast, 150ms) var(--ease-out, ease),
               border-color var(--motion-fast, 150ms) var(--ease-out, ease);
 }
-.ui-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.ui-btn:hover { background: rgba(var(--ink-rgb), 0.08); }
 
 .ui-btn-primary {
   background: rgba(var(--accent-rgb, 139, 92, 246), 0.18);
@@ -79,11 +79,11 @@
 .ui-btn-primary:hover { background: rgba(var(--accent-rgb, 139, 92, 246), 0.28); }
 
 .ui-btn-ghost {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.04);
+  border-color: rgba(var(--ink-rgb), 0.1);
   color: var(--text-dim, #a99dd4);
 }
-.ui-btn-ghost:hover { background: rgba(255, 255, 255, 0.08); }
+.ui-btn-ghost:hover { background: rgba(var(--ink-rgb), 0.08); }
 
 .ui-btn-danger {
   background: rgba(var(--red-rgb, 248, 113, 113), 0.15);

@@ -100,7 +100,7 @@ function nonceDi(origineId, testo) {
   return 'dir-' + crypto.createHash('sha1').update(String(origineId) + '\n' + String(testo)).digest('hex').slice(0, 20);
 }
 
-function createAlDirector({ manager, consegna, creaSessione, elimina, eredi = null, apriErede = null }) {
+function createAlDirector({ manager, consegna, creaSessione, elimina, ripristina = null, eredi = null, apriErede = null }) {
   const tenuti = new Map(); // #7bxh sessione → il blocco dell'erede di una chiusura rimandata
   // Aiutanti e workflow ancora vivi (non i comandi in sottofondo: un server che non finisce mai non trattiene).
   const aiutantiVivi = (id) => {
@@ -113,13 +113,15 @@ function createAlDirector({ manager, consegna, creaSessione, elimina, eredi = nu
     || (typeof manager.hasWaitingMessages === 'function' && manager.hasWaitingMessages(s.id)));
   const log = (cosa, da, r) => console.log('[al-director] ' + cosa + ' ' + String(da).slice(0, 8) + ' -> ' +
     String(r.directorId || '-').slice(0, 8) + ' esito=' + (r.esito || r.errore) + (r.nuovo ? ' (Director nuovo)' : '') + (r.buttata ? ' · nel cestino' : ''));
-  // Il Director vivo: la sessione stampata Director con l'attività più recente.
+  // Il Director vivo: quello col numero già preso (#sk34: uno nato e mai partito non è vivo, e il
+  // 25/12 si prese il wrap di un'altra sessione); fra pari, l'attività più recente.
   function trovaDirector() {
     let best = null;
     for (const s of manager.sessions.values()) {
       if (!s || s.agentType !== 'Director' || s.hidden || s.ephemeral) continue;
       const t = new Date(s.lastActivity || s.created).getTime() || 0;
-      if (!best || t >= best.t) best = { s, t };
+      const vivo = s._fleetStamped ? 1 : 0;
+      if (!best || vivo > best.vivo || (vivo === best.vivo && t >= best.t)) best = { s, t, vivo };
     }
     return best ? best.s : null;
   }
@@ -188,23 +190,38 @@ function createAlDirector({ manager, consegna, creaSessione, elimina, eredi = nu
   }
 
   // #7bxh Il Director pieno: il suo blocco («/director», riparte dal passaggio di consegne) apre un
-  // Director nuovo, poi il vecchio va nel cestino. Non aperto = il vecchio resta, niente è perso.
+  // Director nuovo. [25/12/2026 #sk34] PRIMA si chiude il vecchio: di Director vivo ce n'è uno solo
+  // (session-manager _enforceOneAlivePerType), e col vecchio acceso il prompt del nuovo era
+  // rifiutato e perso. Il nuovo non parte → via il nato a vuoto, e il vecchio torna dal cestino.
+  function apriDirector(prompt, origine) {
+    if (manager.sessions.has(origine.id)) {
+      if (typeof elimina !== 'function') return { ok: false, errore: 'this Machine cannot close the old Director' };
+      elimina(origine.id);
+    }
+    let s = null, perche;
+    try {
+      s = creaSessione({ prompt, origine });
+      const esito = consegna(s.id, prompt, nonceDi(origine.id, prompt));
+      if (esito === 'mandato' || esito === 'in-attesa') return { ok: true, id: s.id };
+      perche = 'the new Director was born but its prompt did not enter: ' + esito;
+    } catch (e) { perche = (e && e.message) || String(e); }
+    if (s) { try { elimina(s.id); } catch (e) { console.error('[al-director] Director nato a vuoto non tolto:', e && e.message); } }
+    if (!manager.sessions.has(origine.id) && typeof ripristina === 'function') {
+      try { ripristina(origine.id); perche += ' (the old Director is back)'; }
+      catch (e) { perche += ' (the old Director is in the trash: ' + (e && e.message) + ')'; }
+    }
+    return { ok: false, errore: perche };
+  }
+
   function directorRiparte(origine, corpo) {
     if (alLavoro(origine) || aiutantiVivi(origine.id) > 0
       || (typeof manager.isSessionBusy === 'function' && manager.isSessionBusy(origine.id))) return { ok: false, errore: 'director-occupato' };
-    const apri = (prompt) => {
-      const s = creaSessione();
-      const esito = consegna(s.id, prompt, nonceDi(origine.id, prompt));
-      return esito === 'mandato' || esito === 'in-attesa' ? { ok: true, id: s.id } : { ok: false, errore: 'the new Director was born but its prompt did not enter: ' + esito };
-    };
-    const e = eredi.apriErede(origine, corpo, apri, null, { director: true });
+    const e = eredi.apriErede(origine, corpo, apriDirector, null, { director: true });
     if (!e.aperto) {
       console.log('[al-director] erede del Director ' + String(origine.id).slice(0, 8) + ' non aperto: ' + e.perche);
       return { ok: false, errore: 'Director heir not opened: ' + e.perche };
     }
-    let buttata = false;
-    if (typeof elimina === 'function' && manager.sessions.has(origine.id)) { try { elimina(origine.id); buttata = true; } catch (_) { buttata = false; } }
-    const r = { ok: true, esito: 'director-riparte', directorId: e.id, nuovo: true, wrap: true, buttata, erede: e.id };
+    const r = { ok: true, esito: 'director-riparte', directorId: e.id, nuovo: true, wrap: true, buttata: !manager.sessions.has(origine.id), erede: e.id };
     log('il Director riparte', origine.id, r);
     return r;
   }
@@ -213,8 +230,9 @@ function createAlDirector({ manager, consegna, creaSessione, elimina, eredi = nu
   // adesso, e il Director lo sa con una riga.
   function riprendiEredi() {
     if (!eredi || typeof apriErede !== 'function') return [];
-    const fatti = eredi.riprendi(apriErede, (id) => manager.sessions.get(id));
+    const fatti = eredi.riprendi((prompt, origine, squadra) => (squadra === 'director' ? apriDirector : apriErede)(prompt, origine), (id) => manager.sessions.get(id));
     for (const f of fatti) {
+      if (f.squadra === 'director' && f.aperto) continue; // il Director nuovo ha già il suo blocco
       const riga = '[The Machine] The server restarted while session «' + (f.titolo || f.vecchia) + '» (Machine id ' + f.vecchia + ') was restarting itself · '
         + parolaErede(f) + (f.aperto ? '' : '. Its wrap, with the block, is in its last reply.');
       try { consegnaAlDirector(riga, nonceDi(f.vecchia, 'erede-avvio')); } catch (e) { console.error('[al-director] erede all\'avvio, Director non avvisato:', e && e.message); }

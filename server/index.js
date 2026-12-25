@@ -562,13 +562,19 @@ if (!ruolo.riserva()) { // [24/12/2026 #qta7] la riserva non trasloca niente dal
 
 
 // #sd69 Il tasto col sole: un messaggio di Claude va al Director (server/al-director.js).
+const { modelloDelPrompt } = require('./apri-sessione');
 const alDirector = require('./al-director').createAlDirector({
   manager,
   elimina: (id) => eliminaSessione(id),
   consegna: (sid, testo, nonce) => (consegnaDalServer ? consegnaDalServer(sid, testo, nonce, [], { aspetta: true }) : 'errore'), // #sd12 mai interrompe
-  creaSessione: () => {
+  ripristina: (id) => broadcastSessionCreated(manager.restoreTrash(id)), // #sk34 l'erede non è partito: il vecchio Director torna
+  creaSessione: ({ prompt, origine } = {}) => {
     const s = manager.create({ title: 'Director' });
     try { manager.setTeam(s.id, 'director'); } catch (e) {}
+    // L'erede: il modello della riga «Modello:» del suo blocco, se no quello del vecchio.
+    let modello = origine && origine.pinnedModel;
+    try { modello = modelloDelPrompt(prompt) || modello; } catch (e) { console.warn('[al-director]', e.message); }
+    if (modello) { try { manager.setModel(s.id, modello); } catch (e) { console.warn('[al-director] modello dell\'erede:', e.message); } }
     broadcastSessionCreated(manager.get(s.id) || s);
     return s;
   },

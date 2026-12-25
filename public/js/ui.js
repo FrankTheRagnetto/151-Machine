@@ -105,6 +105,7 @@ var APP_GROUPS = [
     // /ecosystem-restart); prima stava nella pressione lunga della freccina.
     // [12/11/2026 #5dtk] Il proprietario: i super agenti si scelgono qui, in fondo («tanto è vuota»);
     // subito sopra «Restart machine», che resta l'ultima (il proprietario 17/10, tests/riavvio-plugin.test.js).
+    { kind: 'plugin', pluginId: 'look', desc: 'Choose a theme' }, // #77sw, accanto ai super agenti
     { kind: 'plugin', pluginId: 'super-agents', desc: 'Choose agents' },
     { kind: 'action', action: 'restartMachine', icon: IC.power, label: 'Restart machine', desc: 'Restart everything' }
   ]}

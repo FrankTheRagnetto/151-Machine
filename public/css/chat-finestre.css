@@ -38,7 +38,7 @@
     }
     #restart-changelog.show { display: flex; }
     .changelog-card {
-      background: rgba(14, 8, 32, 0.95);
+      background: rgba(var(--win-rgb), 0.95);
       backdrop-filter: blur(24px);
       -webkit-backdrop-filter: blur(24px);
       border: 1px solid rgba(var(--accent-rgb), 0.2);
@@ -127,7 +127,7 @@
       top: calc(56px + var(--top-inset));
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(14, 8, 32, 0.95);
+      background: rgba(var(--win-rgb), 0.95);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
       border-radius: 10px;
@@ -410,7 +410,7 @@
 
     #rename-box,
     #link-box {
-      background: rgba(18, 10, 40, 0.95);
+      background: rgba(var(--win2-rgb), 0.95);
       backdrop-filter: blur(24px);
       -webkit-backdrop-filter: blur(24px);
       border: 1px solid var(--border);
@@ -423,7 +423,7 @@
 
     #rename-input {
       width: 100%;
-      background: rgba(14, 8, 32, 0.5);
+      background: rgba(var(--win-rgb), 0.5);
       border: 1px solid rgba(var(--accent-rgb), 0.15);
       border-radius: 12px;
       padding: 10px 14px;
@@ -494,7 +494,7 @@
     #trash-box {
       /* Niente sfocatura sua (#k44g): dietro ha solo il velo tinta unita del dialogo, non c'è
          niente da sfocare, ma si rifaceva a ogni fotogramma dello scorrimento. */
-      background: rgba(18, 10, 40, 0.97);
+      background: rgba(var(--win2-rgb), 0.97);
       border: 1px solid var(--border);
       border-radius: 20px;
       padding: 20px;
@@ -529,7 +529,7 @@
       gap: 10px;
       padding: 10px 12px;
       border-radius: 12px;
-      background: rgba(14, 8, 32, 0.5);
+      background: rgba(var(--win-rgb), 0.5);
       border: 1px solid rgba(var(--accent-rgb), 0.12);
     }
     .trash-item-info { display: flex; flex-direction: column; min-width: 0; }
@@ -552,8 +552,8 @@
     }
     .trash-item-model.is-unknown {
       color: var(--text-dim);
-      background: rgba(255, 255, 255, 0.04);
-      border-color: rgba(255, 255, 255, 0.08);
+      background: rgba(var(--ink-rgb), 0.04);
+      border-color: rgba(var(--ink-rgb), 0.08);
       font-style: italic;
     }
     .trash-item-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -569,7 +569,7 @@
       transition: all 0.15s ease;
     }
     .trash-item-actions button:active { transform: scale(0.92); }
-    .trash-restore { background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%) !important; color: #fff !important; }
+    .trash-restore { background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%) !important; color: var(--on-accent) !important; }
     .trash-purge { color: var(--red) !important; font-size: 16px !important; line-height: 1; padding: 4px 9px !important; }
     #trash-viewer { display: flex; flex-direction: column; overflow: hidden; }
     .trash-viewer-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
@@ -605,7 +605,7 @@
       font-size: 12px;
       line-height: 1.5;
       color: var(--text);
-      background: rgba(14, 8, 32, 0.5);
+      background: rgba(var(--win-rgb), 0.5);
       border-radius: 12px;
       padding: 12px;
       margin: 0;
@@ -761,7 +761,7 @@
 
     .option-btn:active {
       transform: scale(0.94);
-      background: rgba(109, 40, 217, 0.25);
+      background: rgba(var(--accent-deep-rgb), 0.25);
       border-color: var(--accent);
       box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.2);
     }
@@ -793,7 +793,7 @@
       min-width: 36px;
       padding: 0 12px;
       border-radius: 18px;
-      background: rgba(20, 12, 44, 0.95);
+      background: rgba(var(--win3-rgb), 0.95);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
       border: 1px solid rgba(var(--accent-rgb), 0.45);
