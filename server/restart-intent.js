@@ -47,7 +47,7 @@ const { execSync } = require('child_process');
 // Lives alongside the server code so it travels with the repo regardless of host.
 // Pre-2026-05-18 this was a hardcoded Windows path that survived the Linux migration
 // as a literal directory name — fixed 2026-05-27.
-const SYSTEM_DIR = path.join(__dirname, '..', 'system');
+const SYSTEM_DIR = require('./casa').dati('system');
 const INTENT_PATH    = path.join(SYSTEM_DIR, 'restart-intent.json');
 const HISTORY_PATH   = path.join(SYSTEM_DIR, 'restart-history.jsonl');
 const HEARTBEAT_PATH = path.join(SYSTEM_DIR, 'server-heartbeat.json');

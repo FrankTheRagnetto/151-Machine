@@ -231,7 +231,7 @@ function lista() {
       return [et(b(neve(chiesto))), et(b(neve(Object.assign({ status: 'busy', backgroundWaiting: true, backgroundHoldSince: T, backgroundHoldReply: t }, chiesto))))].join(' / ');
     };
     for (const t of ["please don't reload or restart until I say so.", 'just wait.', 'wait for my "restart now"; no Back button while writing a day note.']) {
-      ok(scheda(t) === 'working / working', 'K. lavora / attende gli aiutanti, «' + t + '» → ' + scheda(t));
+      ok(scheda(t) === 'working / subagents', 'K. lavora / attende gli aiutanti (#fwp7: «subagents»), «' + t + '» → ' + scheda(t));
     }
     ok(scheda("don't press Back; then send the photos") === 'your move / your move', 'K. un gesto vero nella stessa riga → ' + scheda("don't press Back; then send the photos"));
   });

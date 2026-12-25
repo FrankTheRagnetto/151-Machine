@@ -134,6 +134,11 @@ app.post('/api/backup/run', (req, res) => {
   const ECO_LOG_DIR = path.join(require('os').homedir(), '.151machine', 'deploy-logs');
 
   app.post('/api/ecosystem-restart', (req, res) => {
+    // Dentro l'app installata non c'è pm2 né deploy.sh: si riapre l'app (electron/main.js ascolta).
+    if (process.listenerCount('machine-riapri')) {
+      res.json({ ok: true, started: true });
+      return setTimeout(() => process.emit('machine-riapri'), 300);
+    }
     if (!fs.existsSync(DEPLOY_SCRIPT)) {
       return res.status(404).json({ ok: false, error: 'tools/deploy.sh not found on this machine' });
     }

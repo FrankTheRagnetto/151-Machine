@@ -6,10 +6,11 @@ Part of The 151 Universe family of apps.
 
 ## Download
 
-Version 1.30.1, from the [latest release](https://github.com/FrankTheRagnetto/151-Machine/releases/latest):
+Version 1.30.2, from the [latest release](https://github.com/FrankTheRagnetto/151-Machine/releases/latest):
 
-- **Linux (x64)**: [151-machine-1.30.1-linux-x64.tar.gz](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.1-linux-x64.tar.gz) – unpack it and run `./start.sh`. It needs Claude Code installed and signed in on the PC. The Claude Agent SDK is not bundled (its license does not allow it): on the first start `start.sh` fetches it with npm, so Node.js 20+ must be there.
-- **Android**: [151-machine-1.30.1.apk](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.1.apk)
+- **Windows (10 or 11, x64)**: [151-machine-windows-setup.exe](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-windows-setup.exe) – run it: it installs for you only, without administrator rights, and opens. The first start installs Claude Code if it is missing, lets you sign in to it, and fetches the Claude Agent SDK. The installer is not signed, so Windows may say «Windows protected your PC»: «More info», then «Run anyway». Updates arrive by themselves when you close the app.
+- **Linux (x64)**: [151-machine-1.30.2-linux-x64.tar.gz](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.2-linux-x64.tar.gz) – unpack it and run `./start.sh`. It needs Claude Code installed and signed in on the PC. The Claude Agent SDK is not bundled (its license does not allow it): on the first start `start.sh` fetches it with npm, so Node.js 20+ must be there.
+- **Android**: [151-machine-1.30.2.apk](https://github.com/FrankTheRagnetto/151-Machine/releases/latest/download/151-machine-1.30.2.apk)
 
 **Android** – download the APK on the phone, open it and allow your browser to install apps when Android asks. If you already have a copy of this app that you built yourself, uninstall it first: Android does not update an app signed with a different key. Release APKs are signed with the certificate SHA-256 `BA:F6:6C:75:55:C0:EE:8A:72:ED:FF:86:93:2B:78:A5:97:37:A5:8E:F8:B0:FE:D2:27:D2:D9:D6:8C:64:8F:B1` (`apksigner verify --print-certs <file>.apk`).
 
@@ -29,7 +30,8 @@ The app asks «Where is your PC?». Write the Tailscale name of the PC that runs
 
 ## Known limits
 
-- Linux only on the PC side: the server and the session host are not built for Windows or macOS.
+- On Windows the app answers only on the PC itself: the phone app and dictation need the PC side on Linux. Closing the window stops the sessions; they pick up again at the next start.
+- No macOS version.
 
 ## What it does
 - **Sessions** – start Claude Code sessions (through the Claude Agent SDK) on your PC, watch them stream, reply, stop background work, pick the model.
@@ -52,6 +54,9 @@ npm start          # http://127.0.0.1:3170
 - **There is no password.** Anyone who can reach the server gets full control of your PC: they can run any command in a shell and start Claude Code sessions that act without asking.
 - The server answers only on the PC itself and on your Tailscale network, so **every device on your Tailscale network is fully trusted**.
 - Keep it that way: don't share devices from other people into your Tailscale network, or use a [Tailscale access rule (ACL)](https://tailscale.com/kb/1018/acls) so that only your own devices can reach port 3170. Remove a lost phone from Tailscale right away.
+
+## Build the Windows installer
+`.github/workflows/windows.yml` builds it on a Windows runner, installs it and walks through a first start with the real Claude Code against a fake API (`windows/prova.mjs`). The recipe is `windows/electron-builder.yml`. Sessions and settings live in `%APPDATA%\the-151-machine`, away from the app's own folder.
 
 ## Tests
 `npm run test:pure` runs every test that needs no server; `npm run test:instance` starts a throwaway copy of the server on a free port (empty home, made-up secrets) and runs the whole suite against it.

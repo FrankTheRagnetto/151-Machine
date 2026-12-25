@@ -1,0 +1,55 @@
+# The Windows installer, built and tried on a real Windows: install, first start, Claude Code from its own
+# installer, a chat (against a fake API: no account), close, reopen. Only by hand.
+name: windows
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    continue-on-error: ${{ endsWith(github.repository, '-prova') }} # trials: a red run must not send an email
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: version and Electron, from the repo
+        shell: bash
+        run: |
+          V=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/android/app/build.gradle)
+          E=$(node -p "require('./package-lock.json').packages['node_modules/electron'].version")
+          echo "V=$V" >> "$GITHUB_ENV"; echo "E=$E" >> "$GITHUB_ENV"
+      - shell: bash # PowerShell splits «-c.name.name=» in two
+        run: npx --yes electron-builder@26.18.0 --win nsis --x64 --publish never --config windows/electron-builder.yml -c.electronVersion=$E -c.extraMetadata.version=$V
+      - name: install it like a person would
+        shell: pwsh
+        run: |
+          Start-Process -Wait dist-windows\151-machine-windows-setup.exe -ArgumentList '/S'
+          Start-Sleep 5
+          Get-Process 'The 151 Machine' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $d = "$env:LOCALAPPDATA\Programs"
+          Get-ChildItem $d -Recurse -Filter 'The 151 Machine.exe' | Select-Object -Expand FullName
+          Test-Path "$env:USERPROFILE\Desktop\The 151 Machine.lnk"
+          Get-ChildItem dist-windows -File | Select-Object Name, Length
+      - name: the whole first-time walk
+        shell: pwsh
+        run: |
+          mkdir ..\pw | Out-Null; cd ..\pw; npm init -y | Out-Null; npm i playwright-core --no-audit --no-fund
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'The 151 Machine.exe' | Select-Object -First 1 -Expand FullName
+          node "$env:GITHUB_WORKSPACE\windows\prova.mjs" --exe $exe --foto "$env:GITHUB_WORKSPACE\foto"
+      - if: always()
+        shell: pwsh
+        run: Copy-Item "$env:APPDATA\the-151-machine\dati\logs\*" foto -ErrorAction SilentlyContinue
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: foto, path: foto, if-no-files-found: ignore }
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: installer
+          path: |
+            dist-windows/151-machine-windows-setup.exe
+            dist-windows/151-machine-windows-setup.exe.blockmap
+            dist-windows/latest.yml
+          if-no-files-found: ignore

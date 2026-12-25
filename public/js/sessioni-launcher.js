@@ -1,7 +1,7 @@
 /* sessioni · il launcher: squadre e super agenti (scelti dal proprietario), modello allo spawn, _launchTeam, la scrittura sulla card, attesa del socket pronto */
 // --- Team Launcher v2 ---
 const TEAMS = {
-  'overseer':     { title: 'Overseer',             command: null,                      color: null,    icon: IC.eye },
+  'overseer':     { title: window.SENZA_DIRECTOR ? 'New chat' : 'Overseer',             command: null,                      color: null,    icon: IC.eye },
   'director':     { title: 'Director',             command: '/director',               color: 'director', icon: IC.sun },
   'council':      { title: 'Council',              command: '/council',                color: 'council', icon: IC.scale },
 };
@@ -29,7 +29,7 @@ window.superScelte = function(cfg) {
     var c = (cfg && cfg[k]) || {};
     var nome = typeof c.name === 'string' && c.name.trim() ? c.name.trim().slice(0, 40) : (d.name || k.charAt(0).toUpperCase() + k.slice(1));
     out[k] = {
-      on: k === 'director' ? true : (typeof c.on === 'boolean' ? c.on : !!d.on),
+      on: k === 'director' ? !window.SENZA_DIRECTOR : (typeof c.on === 'boolean' ? c.on : !!d.on),
       color: /^#[0-9a-fA-F]{6}$/.test(c.color || '') ? c.color : d.color,
       icon: (c.icon && window.IC && window.IC[c.icon]) ? c.icon : d.icon,
       name: nome,
@@ -117,6 +117,8 @@ window.caricaModelli = function() {
     try { localStorage.setItem('151-modelli', JSON.stringify(_modelli)); } catch (e) {}
   }).catch(function() {}); // PC spento: resta la copia
 };
+// Una famiglia che il piano non ha (Fable su Pro: il server non la manda) parte su Opus.
+function _famigliaCheCe(f) { return f && _modelli && !_modelli.families[f] ? 'opus' : f; }
 function _versione(id) { return (_modelli && _modelli.families[id]) || id || ''; }
 function _nomeModello(id) { return window.prettifyModelId(_versione(id)); }
 
@@ -350,7 +352,7 @@ window._toggleAgentCompose = function(btn, teamKey, opts) {
     mbtn.innerHTML = '<span class="acm-label"></span><span class="acm-caret" aria-hidden="true">&#9662;</span>';
     function paint() { mbtn.querySelector('.acm-label').textContent = _nomeModello(chosen || famiglia); }
     paint();
-    window.caricaModelli().then(paint);
+    window.caricaModelli().then(function() { famiglia = _famigliaCheCe(famiglia); paint(); });
     mbtn.onclick = function() {
       window.apriMenuModelli(mbtn, chosen || famiglia, function(id) { chosen = id; paint(); });
     };

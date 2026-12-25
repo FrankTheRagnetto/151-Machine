@@ -239,6 +239,11 @@ class SessionManagerDisco {
     }
   }
 
+  // [#fwp7] Le attese di questa sessione su altre, coi nomi che il proprietario legge in lista.
+  aspettaDi(id) {
+    try { return require('./attese-flotta').attese(this.sessions.get(id), this.sessions.values()); } catch { return []; }
+  }
+
   _serialize(session) {
     return {
       id: session.id,
@@ -287,6 +292,8 @@ class SessionManagerDisco {
         return { backgroundTaskList: i.tasks, backgroundWaiting: i.waiting, backgroundStopped: i.stopped || 0,
           backgroundHoldReply: i.holdReply || '', backgroundHoldSince: i.holdSince || null, askNico: i.domanda || null };
       })(),
+      // [#fwp7] Chi aspetta (un'altra sessione, un apparecchio), dal registro della flotta se c'è.
+      aspetta: this.aspettaDi(session.id),
       // [11/10/2026] Quando il proprietario l'ha letta l'ultima volta (ms, o null).
       readAt: session.readAt || null,
       // [01/12/2026 #mw01] Chiusa con Wrap: la card lo dice («done»).

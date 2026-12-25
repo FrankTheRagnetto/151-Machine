@@ -1,0 +1,44 @@
+# The Windows installer of The 151 Machine. Built on a Windows runner by .github/workflows/windows.yml:
+#   npx electron-builder@26.18.0 --win nsis --x64 --config windows/electron-builder.yml
+# Per user, no administrator: %LOCALAPPDATA%\Programs. Sessions and settings live in %APPDATA%\the-151-machine.
+appId: com.the151universe.machine
+productName: The 151 Machine
+directories:
+  app: . # not app/, which is the phone app
+  output: dist-windows
+  buildResources: windows
+# The server is loaded, hashed and served as plain files.
+asar: false
+npmRebuild: false
+files:
+  - electron/**
+  - server/**
+  - public/**
+  - plugins/**
+  - package.json
+  - LICENSE
+  - ACCEPTABLE_USE.md
+  - "!**/*.sh"
+  # Not ours to redistribute: the app fetches it from npm on the first start (electron/primo-avvio.js).
+  - "!node_modules/@anthropic-ai/**"
+  - "!node_modules/@modelcontextprotocol/**"
+# electron-builder never packs a lock file; the app reads the SDK's address and fingerprint from it.
+extraResources:
+  - from: package-lock.json
+    to: app/package-lock.json
+extraMetadata:
+  name: the-151-machine
+win:
+  icon: public/icon-512.png
+  target: nsis
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  artifactName: 151-machine-windows-setup.${ext}
+publish:
+  provider: github
+  owner: FrankTheRagnetto
+  repo: 151-Machine

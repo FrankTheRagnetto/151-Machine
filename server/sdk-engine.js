@@ -43,6 +43,8 @@ const childProcess = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { pathToFileURL } = require('url');
+const { conPazienza, CLAUDE_BIN } = require('./casa');
 const proprietario = require('./proprietario');
 const { chiede } = require('../public/js/chiede-all-utente.js'); // #wy13: un posto solo, anche per la lista
 const { chiudeConDelete } = require('./al-director'); // #lf13: un wrap non aspetta i comandi appesi
@@ -83,7 +85,8 @@ const BG_DEAD_MS = parseInt(process.env.SDK_BG_DEAD_MS, 10) || 5000;
 // The SDK is ESM-only — load via dynamic import() so server/ stays CJS. Cached.
 let _sdkModule = null;
 async function getSdk() {
-  if (!_sdkModule) _sdkModule = await import('@anthropic-ai/claude-agent-sdk');
+  // MACHINE_SDK: il file dell'SDK che l'app installata si è scaricata da sé (electron/primo-avvio.js).
+  if (!_sdkModule) _sdkModule = await import(process.env.MACHINE_SDK ? pathToFileURL(process.env.MACHINE_SDK).href : '@anthropic-ai/claude-agent-sdk');
   return _sdkModule;
 }
 
@@ -97,7 +100,8 @@ async function getSdk() {
 // Prova: tests/agenti-non-affamano-whisper.test.js
 const AGENT_NICE = 10;
 function spawnAgente({ command, args, cwd, env, signal }, onStderr) {
-  const child = childProcess.spawn('nice', ['-n', String(AGENT_NICE), command, ...(args || [])], {
+  const c = conPazienza(AGENT_NICE, command, args);
+  const child = childProcess.spawn(c.command, c.args, {
     cwd, env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
   // Lo stderr lo leggeva l'SDK (spawnLocalProcess) e lo passava a options.stderr.
@@ -165,6 +169,11 @@ let _unsolicitedHandler = null; // (sessionId, turnProc) => boolean (true = adot
 let _backgroundHandler = null;  // (sessionId, count) => void
 function setUnsolicitedTurnHandler(fn) { _unsolicitedHandler = typeof fn === 'function' ? fn : null; }
 function setBackgroundTasksHandler(fn) { _backgroundHandler = typeof fn === 'function' ? fn : null; }
+// [#fwp7] Rimanda alla lista lo stato di una sessione per un fatto nato fuori dal motore (le attese della flotta).
+function avvisaLista(sessionId) {
+  if (!_backgroundHandler) return;
+  try { _backgroundHandler(sessionId, backgroundTaskCount(sessionId)); } catch {}
+}
 
 // Messaggi che vogliono dire «il modello sta lavorando». Solo questi aprono un
 // turno spontaneo: i bookend dei task (task_notification, background_tasks_changed,
@@ -615,8 +624,10 @@ class SdkSession {
       };
       if (this._custodia) {
         options.spawnClaudeCodeProcess = ({ command, args, cwd, env }) => this._custodia.processo(
-          { command: 'nice', args: ['-n', String(AGENT_NICE), command, ...args], cwd, env }, options.stderr);
+          { ...conPazienza(AGENT_NICE, command, args), cwd, env }, options.stderr);
       }
+      // L'SDK scaricato dall'app viene senza il suo Claude Code: si usa quello di chi la usa.
+      if (process.env.MACHINE_SDK) options.pathToClaudeCodeExecutable = CLAUDE_BIN;
       if (this.model) options.model = this.model;
       if (resume) options.resume = resume;
       if (this.appendSystemPrompt) {
@@ -1000,7 +1011,7 @@ installShutdownGuards();
 
 module.exports = {
   startTurn, evictWarmSession, shutdownAllWarm,
-  backgroundTaskCount, isIdleHold, setUnsolicitedTurnHandler, setBackgroundTasksHandler, opensTurn,
+  backgroundTaskCount, isIdleHold, setUnsolicitedTurnHandler, setBackgroundTasksHandler, opensTurn, avvisaLista,
   backgroundInfo, stopBackgroundTasks, clearStopped, interjectionMustWait, foldIntoTurn, onTurnIdle,
   SdkSession, SdkTurnProc, spawnAgente, AGENT_NICE,
   riaggancia, preparaCustode, ilWebSiSpegne, fermatiDi, // #ggs8

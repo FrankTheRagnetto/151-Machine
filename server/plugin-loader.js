@@ -17,6 +17,7 @@ const express = require('express');
 // every plugin's activate(api) receives. _createPluginAPI builds through it so
 // the contract lives in one named place (see server/plugin-sdk.js).
 const { buildPluginAPI } = require('./plugin-sdk');
+const { dati } = require('./casa');
 
 // ─── IL MURO DEI FILE PLUGIN (2026-09-27, Council 94) ─────────────────────────
 // Prima: `/plugins` serviva l'INTERA cartella plugins/ via express.static con
@@ -81,7 +82,8 @@ class PluginManager {
     this.pluginsDir = pluginsDir;
     this.plugins = new Map(); // id -> { manifest, instance, enabled }
     this.hooks = {};          // hookName -> [{ pluginId, fn }]
-    this.registryPath = path.join(pluginsDir, '_registry.json');
+    // Le scelte di chi la usa stanno coi dati (server/casa.js): un'app installata non le perde aggiornandosi.
+    this.registryPath = process.env.MACHINE_DATI ? dati('plugins', '_registry.json') : path.join(pluginsDir, '_registry.json');
   }
 
   // Read enable/disable + settings state
@@ -94,6 +96,7 @@ class PluginManager {
   }
 
   saveRegistry(registry) {
+    fs.mkdirSync(path.dirname(this.registryPath), { recursive: true });
     fs.writeFileSync(this.registryPath, JSON.stringify(registry, null, 2));
   }
 
@@ -120,6 +123,8 @@ class PluginManager {
       if (!fs.existsSync(manifestPath)) continue;
       try {
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+        // «os» nel manifest: il plugin parla solo a quei sistemi (updates è di Linux).
+        if (Array.isArray(manifest.os) && !manifest.os.includes(process.platform)) continue;
         manifests.push({ dir, manifest });
       } catch (e) {
         console.warn(`[PLUGIN] Bad manifest in ${dir}:`, e.message);

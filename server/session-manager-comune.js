@@ -114,7 +114,7 @@ function getSessionHostClient() {
 }
 
 // Resolve claude binary — Node spawn can't find it via bash PATH
-const CLAUDE_BIN = path.join(process.env.HOME, '.local', 'bin', 'claude');
+const { CLAUDE_BIN } = require('./casa');
 
 const MAX_HISTORY_PER_SESSION = 200;
 

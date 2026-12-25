@@ -8,6 +8,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { setupAllowed } = require('./setup-auth');
 const ruolo = require('./ruolo');
+const { dati } = require('./casa');
 
 function monta(app, ctx) {
 const {
@@ -154,7 +155,7 @@ app.post('/api/setup', (req, res) => {
   // Rotate JWT secret on first setup — invalidates any pre-setup tokens
   config.jwtSecret = crypto.randomBytes(32).toString('hex');
   // Write secrets to .env, keep only deviceId in config.json
-  const envPath = path.join(__dirname, '..', '.env');
+  const envPath = dati('.env');
   const envLines = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf-8').split('\n') : [];
   const envMap = {};
   envLines.forEach(line => {

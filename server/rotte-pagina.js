@@ -71,7 +71,8 @@ function getIndexHtml() {
   // __DEPLOY_HASH: every fresh load then saw deployHash ≠ __DEPLOY_HASH on its
   // first WS join and played the TV reload — the owner 16/12 «at random times».
   // Measured on the A52s 16/12 (tools/prova-ricarica-telefono.js): 490f… vs 4c16….
-  const _htmlKey = serverState.CODE_HASH + '|' + serverState.DEPLOY_HASH;
+  const senzaDirector = !fs.existsSync(path.join(process.env.HOME, '.claude', 'commands', 'director.md'));
+  const _htmlKey = [serverState.CODE_HASH, serverState.DEPLOY_HASH, senzaDirector].join('|');
   if (_cachedHtml && _cachedHtmlHash === _htmlKey) return _cachedHtml;
   const htmlPath = path.join(PUBLIC_DIR, 'index.html');
   let html = fs.readFileSync(htmlPath, 'utf8');
@@ -106,6 +107,8 @@ function getIndexHtml() {
   // Il nome di chi usa la Machine (server/proprietario.js): la pagina lo vuole prima di disegnare il
   // primo messaggio, e public/js/proprietario.js lo tiene anche nel telefono. null = ripiego neutro.
   html = html.replace('</head>', `  <script>window.__PROPRIETARIO=${JSON.stringify(proprietario.perPagina(proprietario)).replace(/</g, '\\u003c')};</script>\n</head>`);
+  // #g65d: senza il suo comando in ~/.claude/commands il Director è un bottone morto: la lista non lo disegna.
+  if (senzaDirector) html = html.replace('</head>', '  <script>window.SENZA_DIRECTOR=true;</script>\n</head>');
   const detachedFlag = process.env.DETACHED_RUNS ? 'true' : 'false';
   html = html.replace('</head>', `  <script>window.DETACHED_RUNS=${detachedFlag};</script>\n</head>`);
   _cachedHtml = html;

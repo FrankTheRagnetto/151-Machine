@@ -10,7 +10,8 @@
  */
 
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+const casa = require('./casa'); // prima di tutti: su Windows dà HOME a chi la legge (#59w9)
+require('dotenv').config({ path: casa.dati('.env') });
 const express = require('express');
 const http = require('http');
 const crypto = require('crypto');
@@ -80,8 +81,8 @@ let spawnStreamHandler;
 let generateAutoTitleStage1, generateAutoTitleStage2;
 
 // --- Path Constants ---
-const CONFIG_PATH = path.join(__dirname, 'config.json');
-const STORE_PATH = path.join(__dirname, 'sessions.json');
+const CONFIG_PATH = casa.dati('server', 'config.json');
+const STORE_PATH = casa.dati('server', 'sessions.json');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 // Generic chat attachments.
 // Stable per-box store under ~/.151machine/attachments (same family as the memory
@@ -106,11 +107,12 @@ const COMMANDS_DIR = path.join(process.env.HOME, '.claude', 'commands');
 const PORT = process.env.PORT || 3170;
 
 // Claude binary — Node spawn can't find it via bash PATH
-const CLAUDE_BIN = path.join(process.env.HOME, '.local', 'bin', 'claude');
+const { CLAUDE_BIN } = casa;
 
 // Atomic write: write to .tmp then rename, so a crash mid-write can't leave a
 // half-written (corrupt) config.json behind.
 function writeConfigAtomic(obj) {
+  fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
   const tmp = CONFIG_PATH + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
   fs.renameSync(tmp, CONFIG_PATH);
@@ -964,6 +966,16 @@ if (process.env.USE_SDK_ENGINE === '1') {
     spawnStreamHandler(proc, sid);
     return true;
   });
+  // [#fwp7] Il registro «chi aspetta chi» è cambiato: la lista lo sa senza aspettare un altro evento.
+  let _attesePrima = {};
+  require('./attese-flotta').guarda(() => {
+    const ora = {};
+    for (const s of manager.sessions.values()) {
+      ora[s.id] = JSON.stringify(manager.aspettaDi(s.id));
+      if (ora[s.id] !== (_attesePrima[s.id] || '[]')) sdkEngine.avvisaLista(s.id);
+    }
+    _attesePrima = ora;
+  });
   sdkEngine.setBackgroundTasksHandler((sid, count) => {
     // Tipo di messaggio a parte, apposta: un session_status_changed 'idle'
     // farebbe partire il toast «finished» e la notifica sul telefono.
@@ -975,7 +987,9 @@ if (process.env.USE_SDK_ENGINE === '1') {
     const msg = JSON.stringify({ type: 'session_background', sessionId: sid, backgroundTasks: count,
       waiting: !!info.waiting, tasks: info.tasks || [], backgroundStopped: info.stopped || 0,
       // [#cw7a] La risposta che aspetta il proprietario; [#wy13] la domanda aperta, anche mentre lavora.
-      holdReply: info.holdReply || '', holdSince: info.holdSince || null, domanda: info.domanda || null });
+      holdReply: info.holdReply || '', holdSince: info.holdSince || null, domanda: info.domanda || null,
+      // [#fwp7] Chi aspetta (un'altra sessione, un apparecchio): l'etichetta dice «waiting».
+      aspetta: manager.aspettaDi(sid) });
     wss.clients.forEach((client) => {
       if (client.readyState === 1) { try { client.send(msg); } catch {} }
     });
@@ -1013,7 +1027,7 @@ consegnaDalServer = _wsHandler && _wsHandler.consegnaDalServer;
 // =====================
 
 function startServer() {
-  server.listen(PORT, '::', () => {
+  server.listen(PORT, casa.ascolto(), () => {
     console.log(`\n[151 Terminal] Server running on port ${PORT}`);
     console.log(`[151 Terminal] Device: ${config.deviceId}`);
     console.log(`[151 Terminal] Status: ${config.password ? 'configured' : 'first run \u2014 needs setup'}\n`);
@@ -1175,7 +1189,7 @@ process.on('uncaughtException', (err) => {
   if (isRecoverableCrash(err)) {
     console.error(`[UNCAUGHT-RECOVERABLE ${ts}] surviving:`, err.code || err.message);
     try {
-      const errLog = path.join(__dirname, 'logs', 'crash.log');
+      const errLog = casa.dati('server', 'logs', 'crash.log');
       fs.mkdirSync(path.dirname(errLog), { recursive: true });
       fs.appendFileSync(errLog, `[${ts}] RECOVERED (no restart): ${err.code || ''} ${err.message}\n`);
     } catch {}
@@ -1183,7 +1197,7 @@ process.on('uncaughtException', (err) => {
   }
   console.error(`[UNCAUGHT ${ts}]`, err.message, err.stack);
   try {
-    const errLog = path.join(__dirname, 'logs', 'crash.log');
+    const errLog = casa.dati('server', 'logs', 'crash.log');
     fs.mkdirSync(path.dirname(errLog), { recursive: true });
     fs.appendFileSync(errLog, `[${ts}] UNCAUGHT: ${err.message}\n${err.stack}\n\n`);
   } catch {}
@@ -1202,7 +1216,7 @@ process.on('unhandledRejection', (reason) => {
   const msg = reason instanceof Error ? reason.message + '\n' + reason.stack : String(reason);
   console.error(`[UNHANDLED REJECTION ${ts}]`, msg);
   try {
-    const errLog = path.join(__dirname, 'logs', 'crash.log');
+    const errLog = casa.dati('server', 'logs', 'crash.log');
     fs.mkdirSync(path.dirname(errLog), { recursive: true });
     fs.appendFileSync(errLog, `[${ts}] REJECTION: ${msg}\n\n`);
   } catch {}
@@ -1231,7 +1245,7 @@ setInterval(() => {
     }
     console.warn(`[MEM] RSS ${mb}MB exceeds ${MEM_LIMIT_MB}MB limit — graceful restart`);
     try {
-      const errLog = path.join(__dirname, 'logs', 'crash.log');
+      const errLog = casa.dati('server', 'logs', 'crash.log');
       fs.mkdirSync(path.dirname(errLog), { recursive: true });
       fs.appendFileSync(errLog, `[${new Date().toISOString()}] MEM: ${mb}MB — triggering restart\n\n`);
     } catch {}
@@ -1259,7 +1273,7 @@ setInterval(() => {
 
   // TTS cache eviction: keep newest 100 files, delete older
   try {
-    const ttsCacheDir = path.join(__dirname, '..', '.cache', 'tts');
+    const ttsCacheDir = casa.dati('.cache', 'tts');
     if (fs.existsSync(ttsCacheDir)) {
       const files = fs.readdirSync(ttsCacheDir)
         .filter(f => f.endsWith('.mp3'))

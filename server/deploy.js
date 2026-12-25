@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const restartControl = require('./restart-control');
 
-const RESTART_LOCK_PATH = path.join(__dirname, '..', 'tmp', 'restart.lock');
+const RESTART_LOCK_PATH = require('./casa').dati('tmp', 'restart.lock');
 const RESTART_LOCK_TTL_MS = 60 * 1000;
 
 function isRestartLockHeld() {

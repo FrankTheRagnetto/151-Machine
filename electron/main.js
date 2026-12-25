@@ -22,10 +22,12 @@
  * page's localStorage in preload — landing the window authenticated. The web/
  * phone token=password login path is untouched.
  */
-const { app, BrowserWindow, clipboard, dialog, ipcMain, shell } = require('electron');
+require('./windows'); // prima di chiunque lanci un processo o scriva un file
+const { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell } = require('electron');
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const crypto = require('crypto');
 
 const REPO = path.join(__dirname, '..');
@@ -33,12 +35,38 @@ const REPO = path.join(__dirname, '..');
 // Fixed identity so the desktop/taskbar matches our .desktop StartupWMClass and
 // shows the right icon (default would be the generic "electron").
 app.setName('the-151-machine');
+if (process.platform === 'win32') app.setAppUserModelId('com.the151universe.machine'); // = appId di windows/electron-builder.yml
+
+// Installata (#59w9), l'app si riscrive la cartella a ogni aggiornamento: sessioni, chiavi e
+// impostazioni stanno nei dati dell'utente (server/casa.js). Senza terminale, il registro va su file.
+if (app.isPackaged) {
+  process.env.MACHINE_DATI = process.env.MACHINE_DATI || path.join(app.getPath('userData'), 'dati');
+  registroSuFile(path.join(process.env.MACHINE_DATI, 'logs', 'app.log'));
+}
+const DATI = process.env.MACHINE_DATI || REPO;
+
+function registroSuFile(file) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (fs.existsSync(file) && fs.statSync(file).size > 5 * 1024 * 1024) fs.renameSync(file, file + '.1');
+    const fd = fs.openSync(file, 'a');
+    for (const s of [process.stdout, process.stderr]) {
+      s.write = (d, enc, cb) => {
+        try { fs.writeSync(fd, typeof d === 'string' ? d : Buffer.from(d)); } catch (_) {}
+        const f = typeof enc === 'function' ? enc : cb;
+        if (f) f();
+        return true;
+      };
+    }
+    console.log(`\n=== ${new Date().toISOString()} · ${app.getVersion()} · ${os.release()}`);
+  } catch (_) { /* senza registro l'app va lo stesso */ }
+}
 
 // --- read .env for PORT + JWT_SECRET (no dotenv side effects on our own env) ---
 function readEnv() {
   const out = {};
   try {
-    const txt = fs.readFileSync(path.join(REPO, '.env'), 'utf-8');
+    const txt = fs.readFileSync(path.join(DATI, '.env'), 'utf-8');
     for (const line of txt.split('\n')) {
       const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
       if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, '');
@@ -85,13 +113,103 @@ async function waitForHealth(maxMs = 20000) {
 }
 
 let win;
+let serverNostro = false; // vero solo se il server è nato qui dentro
 
-async function ensureServer() {
-  if (await probeHealth()) return;   // PM2 è su: ci si attacca
+// ── il primo avvio (electron/primo-avvio.js): Claude Code, l'accesso, il motore ──
+const primo = require('./primo-avvio');
+const passi = { mostra: false, claude: {}, accesso: {}, motore: {} };
+const dallaPagina = (e) => !!win && e.sender === win.webContents && /^file:/.test((e.senderFrame && e.senderFrame.url) || '');
+const claudeBin = () => require(path.join(REPO, 'server', 'casa.js')).trovaClaude();
+
+async function prendiMotore() {
+  if (passi.motore.occupato || passi.motore.fatto) return;
+  // Dai sorgenti (npm install, start.sh) l'SDK è già accanto: si usa quello.
+  if (fs.existsSync(path.join(REPO, 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'sdk.mjs'))) { passi.motore = { fatto: true }; return; }
+  passi.motore = { occupato: true, adesso: 'Downloading…' };
+  try {
+    process.env.MACHINE_SDK = await primo.prendiSdk({ repo: REPO, dati: DATI });
+    passi.motore = { fatto: true };
+  } catch (e) {
+    console.error('[PRIMO AVVIO] motore:', e.message);
+    passi.motore = { errore: 'Could not download it: ' + e.message };
+  }
+}
+
+async function installaClaude() {
+  if (passi.claude.occupato || passi.claude.fatto) return;
+  passi.claude = { occupato: true, adesso: 'Downloading…' };
+  const orologio = setInterval(() => {
+    const mb = primo.mbScaricati();
+    if (mb && passi.claude.occupato) passi.claude.adesso = `Downloading… ${mb} MB`;
+  }, 1000);
+  try {
+    await primo.installaClaude((r) => { console.log('[PRIMO AVVIO] claude:', r.trim()); if (/setting up/i.test(r)) { clearInterval(orologio); passi.claude.adesso = 'Setting up…'; } });
+    if (!fs.existsSync(claudeBin())) throw new Error('the installer finished but Claude Code is not there');
+    passi.claude = { fatto: true };
+  } catch (e) {
+    console.error('[PRIMO AVVIO] claude:', e.message);
+    passi.claude = { errore: 'Could not install it: ' + e.message.slice(-300) };
+  } finally { clearInterval(orologio); }
+}
+
+ipcMain.handle('avvio-stato', (e) => (dallaPagina(e) ? passi : null));
+ipcMain.handle('avvio-installa', (e) => { if (dallaPagina(e)) installaClaude(); });
+ipcMain.handle('avvio-riprova', (e) => { if (dallaPagina(e)) prendiMotore(); });
+ipcMain.handle('avvio-accedi', (e) => {
+  if (!dallaPagina(e) || !passi.claude.fatto || passi.accesso.fatto) return;
+  primo.apriAccesso(claudeBin());
+  passi.accesso = { aperto: true, adesso: 'Finish in the window that just opened and in your browser. This page goes on by itself.' };
+});
+
+// Torna quando c'è tutto. Le due cose lente vanno insieme; la pagina si accende solo se manca qualcosa.
+async function primoAvvio() {
+  passi.claude = { fatto: fs.existsSync(claudeBin()) };
+  prendiMotore();
+  for (;;) {
+    if (passi.claude.fatto && !passi.accesso.fatto && await primo.accesso(claudeBin())) passi.accesso = { fatto: true };
+    if (passi.claude.fatto && passi.accesso.fatto && passi.motore.fatto) return;
+    if (!(passi.claude.fatto && passi.accesso.fatto && passi.motore.occupato)) passi.mostra = true;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+
+async function accendiServer() {
+  await primoAvvio();
   // Port is free -> boot the real server in-process, exactly like `node server/index.js`.
   process.env.PORT = String(PORT);
+  // Gli stessi interruttori di ecosystem.linux.config.js: sessioni calde, ripresa dopo una chiusura.
+  for (const k of ['USE_SDK_ENGINE', 'DETACHED_RUNS', 'RESTART_MEMORY']) if (process.env[k] === undefined) process.env[k] = '1';
+  if (!process.env.CLAUDE_MODEL) process.env.CLAUDE_MODEL = 'opus'; // chi non ha scelto un modello: l'Opus più nuovo
+  if (!process.env.MEM_LIMIT_MB) process.env.MEM_LIMIT_MB = '3072'; // qui dentro c'è anche la finestra
+  process.chdir(os.homedir()); // una sessione nuova lavora nella casa dell'utente, non nella cartella dell'app
+  serverNostro = true;
   require(path.join(REPO, 'server', 'index.js'));
   await waitForHealth();
+}
+
+// Chiudere la finestra spegne il server nato qui: prima salva (gracefulShutdown di server/index.js,
+// che alla fine chiama process.exit), poi l'app esce dalla sua porta, dove passa l'aggiornamento.
+let spento = false;
+app.on('before-quit', (e) => {
+  if (!serverNostro || spento) return;
+  e.preventDefault();
+  const esci = process.exit.bind(process);
+  const fine = () => { if (spento) return; spento = true; process.exit = esci; app.quit(); };
+  process.exit = fine;
+  setTimeout(fine, 8000);
+  process.emit('SIGTERM');
+});
+
+// «Restart machine» (server/rotte-sistema.js) e gli aggiornamenti dell'app installata: si scaricano da
+// GitHub in silenzio, con l'impronta controllata, e si montano alla chiusura.
+process.on('machine-riapri', () => { app.relaunch(); app.quit(); });
+function aggiornamenti() {
+  if (!app.isPackaged || process.platform !== 'win32') return;
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.logger = console;
+  const guarda = () => autoUpdater.checkForUpdates().catch((e) => console.warn('[AGGIORNAMENTO]', e.message));
+  guarda();
+  setInterval(guarda, 6 * 60 * 60 * 1000);
 }
 
 // The owner token reaches the preload over IPC, never on a command line:
@@ -108,7 +226,6 @@ ipcMain.on('owner-token', (e) => {
 const openOutside = (u) => { if (/^(https?|mailto):/i.test(String(u))) shell.openExternal(u); };
 
 function createWindow() {
-  ownerToken = mintOwnerToken();
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 900, minHeight: 600,
     backgroundColor: '#0e1116',
@@ -127,7 +244,8 @@ function createWindow() {
       // barre e bottoni crescono insieme (il CSS della pagina, public/css/*, ha 173 misure in px: un
       // ritocco a mano ne lascerebbe di piccole). Solo l'app del PC: il
       // telefono e il browser non passano di qui.
-      zoomFactor: 1.2,
+      // Windows ingrandisce già da sé sui portatili (125-150%): lì niente doppio ingrandimento.
+      zoomFactor: process.platform === 'win32' && screen.getPrimaryDisplay().scaleFactor > 1 ? 1 : 1.2,
     },
   });
   win.removeMenu();
@@ -147,7 +265,6 @@ function createWindow() {
     if (!isLocal(url)) { e.preventDefault(); openOutside(url); }
   });
 
-  win.loadURL(BASE_URL);
   if (process.env.MACHINE_DEV) win.webContents.openDevTools({ mode: 'detach' });
 }
 
@@ -183,10 +300,14 @@ if (!gotLock) {
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
   });
   app.whenReady().then(async () => {
-    await ensureServer();
+    const viva = await probeHealth(); // PM2 è su: ci si attacca
     createWindow();
+    if (!viva) { win.loadFile(path.join(__dirname, 'primo-avvio.html')); await accendiServer(); }
+    ownerToken = mintOwnerToken();
+    if (!win.isDestroyed()) win.loadURL(BASE_URL);
+    aggiornamenti();
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) { createWindow(); win.loadURL(BASE_URL); }
     });
   });
 }

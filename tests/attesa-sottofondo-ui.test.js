@@ -139,23 +139,23 @@ blocco('A/B/C', () => {
 
   const lavoraConBg = b({ id: 's1b', title: 'A', status: 'busy', backgroundTasks: 3, backgroundWaiting: true, backgroundStopped: 1,
     backgroundTaskList: [{ id: 't1', description: 'while true; do sleep 5; done', type: 'local_bash' }] });
-  ok(etichetta(lavoraConBg) === 'working' && /is-busy/.test(lavoraConBg), 'B. busy + 3 aiutanti → «working», senza numeri');
+  ok(etichetta(lavoraConBg) === 'waiting' && /is-hold/.test(lavoraConBg) && !/\d/.test(etichetta(lavoraConBg)), 'B. turno in attesa di un comando lungo → «waiting» (#fwp7), senza numeri');
   ok(!/\d/.test(etichetta(lavoraConBg) || 'x') && !/waiting for \d/.test(lavoraConBg), 'B. nessun «waiting for N»');
   ok(lavoraConBg.indexOf('while true') < 0 && !/background task/i.test(testo(lavoraConBg)), 'B. niente comando');
   ok(!/session-bg-stop|<button[^>]*stop/i.test(lavoraConBg), 'B. NESSUN tasto stop sulla card');
 
-  const chiuso = b({ id: 's4', title: 'D', status: 'idle', backgroundTasks: 1 });
-  ok(etichetta(chiuso) === 'working' && /\bis-live\b/.test(cls(chiuso)), 'B. idle con 1 aiutante vivo → «working» (blu)');
+  const chiuso = b({ id: 's4', title: 'D', status: 'idle', backgroundTasks: 1, backgroundTaskList: [{ id: 'a1', description: 'x', type: 'local_agent' }] });
+  ok(etichetta(chiuso) === 'subagents' && /\bis-live\b/.test(cls(chiuso)), 'B. idle con 1 aiutante vivo → «subagents» (#fwp7) (blu)');
   const soloAttesa = b({ id: 's4w', title: 'D2', status: 'idle', backgroundTasks: 0, backgroundWaiting: true });
-  ok(etichetta(soloAttesa) === 'working', 'B. idle, turno tenuto aperto per aiutanti → «working»');
+  ok(etichetta(soloAttesa) === 'waiting', 'B. idle, turno tenuto aperto senza l\'elenco dei lavori → «waiting» (#fwp7: tace e aspetta)');
 
   const morti = b({ id: 's4c', title: 'D4', status: 'idle', backgroundTasks: 0, backgroundStopped: 2 });
-  ok(!/stopped/i.test(morti) && etichetta(morti) === null && !/is-live/.test(cls(morti)), 'B. stopped>0, nient\'altro → nessuna traccia di «stopped», nessuna etichetta');
+  ok(!/stopped/i.test(morti) && etichetta(morti) === 'idle' && !/is-live/.test(cls(morti)), 'B. stopped>0, nient\'altro → nessuna traccia di «stopped», «idle» (#fwp7)');
   const lavoraMorti = b({ id: 's4d', title: 'D5', status: 'busy', backgroundTasks: 0, backgroundStopped: 1 });
   ok(etichetta(lavoraMorti) === 'working' && !/stopped/i.test(lavoraMorti), 'B. busy + 1 fermato → «working» e basta');
   sb.win.awaitingSessions.add('s4e');
   const prontaMorti = b({ id: 's4e', title: 'D6', status: 'idle', backgroundTasks: 0, backgroundStopped: 1 });
-  ok(etichetta(prontaMorti) === 'waiting for you' && !/stopped/i.test(prontaMorti), 'B. in attesa di lui + 1 fermato → «waiting for you», niente «stopped»');
+  ok(etichetta(prontaMorti) === 'your move' && !/stopped/i.test(prontaMorti), 'B. in attesa di lui + 1 fermato → «your move» (#fwp7), niente «stopped»');
 
   // done
   for (const [nome, extra] of [['wrappedAt', { wrappedAt: 1764600000000 }], ['status wrapped', { status: 'wrapped' }], ['_wrapped', { _wrapped: true }]]) {
@@ -180,22 +180,22 @@ blocco('A/B/C', () => {
   const domanda = aspetta('sq2', 'x'.repeat(500) + '\nVa bene se procedo con la versione corta?');
   ok(etichetta(domanda) === 'your answer' && /title="waiting for you · answer"/.test(domanda), 'B. «?» negli ultimi 200 caratteri → «your answer» (tooltip lungo)');
   const lontana = aspetta('sq2b', 'Perché? Ecco.\n' + 'y'.repeat(400));
-  ok(etichetta(lontana) === 'waiting for you', 'B. «?» lontano dalla fine → solo «waiting for you»');
+  ok(etichetta(lontana) === 'your move', 'B. «?» lontano dalla fine → solo «your move» (#fwp7)');
   const guarda = aspetta('sq3', 'La pagina è PRONTO DA VEDERE... anzi: Ready to see sul telefono.');
-  ok(etichetta(guarda) === 'waiting for you' && /title="waiting for you"/.test(guarda), 'B. «ready to see» → solo «waiting for you», niente «your look» (#pv13)');
+  ok(etichetta(guarda) === 'your move' && /title="waiting for you"/.test(guarda), 'B. «ready to see» → solo «your move» (#fwp7), niente «your look» (#pv13)');
   const nulla = aspetta('sq4', 'Ho finito il lavoro.');
-  ok(etichetta(nulla) === 'waiting for you' && /title="waiting for you"/.test(nulla), 'B. niente di speciale → «waiting for you»');
+  ok(etichetta(nulla) === 'your move' && /title="waiting for you"/.test(nulla), 'B. niente di speciale → «your move» (#fwp7)');
   sb.win.awaitingSessions.add('sq5');
   const senzaStoria = b({ id: 'sq5', title: 'Q5', status: 'idle', backgroundTasks: 0 });
-  ok(etichetta(senzaStoria) === 'waiting for you', 'B. senza history → «waiting for you»');
+  ok(etichetta(senzaStoria) === 'your move', 'B. senza history → «your move» (#fwp7)');
   ok(!/\bis-live\b/.test(cls(scelta)), 'B. in attesa di lui → niente is-live (colore suo)');
 
   sb.win.openedSessions.add('s8');
   const ferma = b({ id: 's8', title: 'H', status: 'idle', backgroundTasks: 0, lastMessage: 'Ho finito il lavoro sul backup del disco' });
   const r2f = riga2(ferma);
-  ok(/session-preview[^>]*>Ho finito il lavoro/.test(r2f) && r2f.indexOf('session-model-pill') > r2f.indexOf('session-preview') && etichetta(ferma) === null, 'C. letta e ferma → anteprima a sinistra, pastiglia a destra, nessuna etichetta');
+  ok(etichetta(ferma) === 'idle' && !/Ho finito il lavoro/.test(r2f) && r2f.indexOf('session-model-pill') > r2f.indexOf('session-status-label'), 'C. letta e ferma → «idle» a sinistra, pastiglia a destra, niente anteprima (#fwp7)');
   const maiAperta = b({ id: 's9', title: 'I', status: 'idle', backgroundTasks: 0, lastMessage: 'segreto' });
-  ok(/session-preview-empty/.test(maiAperta) && maiAperta.indexOf('segreto') < 0, 'C. mai aperta e ferma → spacer vuoto');
+  ok(etichetta(maiAperta) === 'idle' && maiAperta.indexOf('segreto') < 0, 'C. mai aperta e ferma → «idle», niente testo (#fwp7)');
   const esc = b({ id: 's6', title: 'F', status: 'idle', backgroundTasks: 1 });
   ok(!/undefined|null/.test(esc), 'C. niente «undefined/null»');
 

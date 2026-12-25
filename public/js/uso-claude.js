@@ -300,6 +300,7 @@
     show(Object.assign({}, _data, { plan: key }), _stale, _savedAt);
     call(URL_PLAN, 'PATCH', { plan: key }).then(function() {
       if (_pending === key) _pending = null;
+      if (window.caricaModelli) window.caricaModelli(); // il menu dei modelli segue il piano
     }).catch(function() {
       // Not saved on the PC: go back, so the screen never claims a pick it lost.
       if (_pending !== key) return;

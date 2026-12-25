@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src file:">
+<title>The 151 Machine</title>
+<!-- Colori, caratteri e bottoni: solo quelli della Machine (public/css). Qui sta la sola disposizione. -->
+<link rel="stylesheet" href="../public/css/base.css">
+<link rel="stylesheet" href="../public/css/ui-kit.css">
+<style>
+  html, body { height: auto; overflow: auto; }
+  body { display: flex; min-height: 100vh; background: var(--bg); color: var(--text); font-family: var(--font); }
+  main { width: 520px; max-width: calc(100vw - 48px); margin: auto; padding: 16px 0; } /* finestra bassa: scorre, niente si taglia */
+  header { text-align: center; margin-bottom: 20px; }
+  header img { width: 56px; height: 56px; }
+  h1 { font-size: 24px; font-weight: 700; margin-top: 12px; }
+  header p { color: var(--text-dim); font-size: 15px; margin-top: 6px; line-height: 1.5; }
+  ol { list-style: none; }
+  li { display: flex; align-items: center; min-height: 80px; padding: 12px 16px; margin-top: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface2); opacity: .55; }
+  li.ora { opacity: 1; border-color: var(--border-bright); }
+  li.fatto { opacity: 1; }
+  .segno { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border-bright); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; margin-right: 16px; }
+  .fatto .segno { color: var(--green); border-color: var(--green); }
+  .testo { flex: 1; min-width: 0; }
+  .testo b { display: block; font-size: 16px; }
+  .testo span { display: block; color: var(--text-dim); font-size: 13px; line-height: 1.45; margin-top: 3px; }
+  li .ui-btn { flex: none; min-height: 40px; margin-left: 16px; }
+  li:not(.ora) .ui-btn { visibility: hidden; }
+  .errore { color: var(--red) !important; overflow-wrap: anywhere; max-height: 76px; overflow-y: auto; }
+  footer { color: var(--text-dim); font-size: 12px; line-height: 1.5; text-align: center; margin-top: 16px; }
+  body.attesa ol, body.attesa footer { visibility: hidden; }
+</style>
+</head>
+<body class="attesa">
+<main>
+  <header><img src="icona.png" alt=""><h1>The 151 Machine</h1><p id="sotto">Starting…</p></header>
+  <ol>
+    <li id="p-claude"><div class="segno">1</div><div class="testo"><b>Claude Code</b><span></span></div><button class="ui-btn ui-btn-primary" type="button">Install</button></li>
+    <li id="p-accesso"><div class="segno">2</div><div class="testo"><b>Sign in</b><span></span></div><button class="ui-btn ui-btn-primary" type="button">Sign in</button></li>
+    <li id="p-motore"><div class="segno">3</div><div class="testo"><b>Chat engine</b><span></span></div><button class="ui-btn ui-btn-primary" type="button">Try again</button></li>
+  </ol>
+  <footer>Claude Code works on this PC like you do: it can open, change and delete your files, and it does not ask before each step.</footer>
+</main>
+<script src="primo-avvio-pagina.js"></script>
+</body>
+</html>

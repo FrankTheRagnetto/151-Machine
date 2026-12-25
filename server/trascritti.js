@@ -273,7 +273,9 @@ function archiviaInSottofondo(soloId = null) {
     const logPath = path.join(percorsiDiBase().archivio, 'archivia.log');
     fs.mkdirSync(path.dirname(logPath), { recursive: true });
     const fd = fs.openSync(logPath, 'a');
-    const figlio = spawn('nice', ['-n', '15', process.execPath, ...args], { stdio: ['ignore', fd, fd], detached: true });
+    // ELECTRON_RUN_AS_NODE: dentro l'app execPath è l'app stessa, che senza aprirebbe un'altra finestra.
+    const c = require('./casa').conPazienza(15, process.execPath, args);
+    const figlio = spawn(c.command, c.args, { stdio: ['ignore', fd, fd], detached: true, windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
     figlio.on('error', (e) => { try { fs.appendFileSync(logPath, `[${new Date().toISOString()}] avvio fallito: ${e.message}\n`); } catch {} });
     figlio.unref();
     fs.closeSync(fd);

@@ -10,6 +10,16 @@ try {
   if (token) window.localStorage.setItem('151-terminal-token', token);
 } catch (_) { /* non-fatal: fall back to the normal login screen */ }
 
+// La pagina del primo avvio (primo-avvio.html, l'unica aperta da file): tre gesti e uno stato.
+if (window.location.protocol === 'file:') {
+  contextBridge.exposeInMainWorld('avvio', {
+    stato: () => ipcRenderer.invoke('avvio-stato'),
+    installa: () => ipcRenderer.invoke('avvio-installa'),
+    accedi: () => ipcRenderer.invoke('avvio-accedi'),
+    riprova: () => ipcRenderer.invoke('avvio-riprova'),
+  });
+}
+
 // Minimal native bridge (harvested from machine-core): the renderer can ask the
 // shell for a native folder picker. Nothing else is exposed.
 contextBridge.exposeInMainWorld('machineCore', {

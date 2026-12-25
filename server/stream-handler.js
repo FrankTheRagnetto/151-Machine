@@ -505,7 +505,7 @@ module.exports = function createStreamHandler({ manager, sendToSession, broadcas
       } catch (err) {
         console.error(`[STREAM] Error processing chunk for ${sid.slice(0, 8)}:`, err.message, err.stack);
         try {
-          const errLog = path.join(__dirname, 'logs', 'crash.log');
+          const errLog = require('./casa').dati('server', 'logs', 'crash.log');
           fs.mkdirSync(path.dirname(errLog), { recursive: true });
           fs.appendFileSync(errLog, `[${new Date().toISOString()}] STREAM ERROR (${sid.slice(0, 8)}): ${err.message}\n${err.stack}\n\n`);
         } catch {}

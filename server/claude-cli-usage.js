@@ -65,7 +65,7 @@ const path = require('path');
 
 const HOME = process.env.HOME || require('os').homedir();
 const CREDS_PATH = path.join(HOME, '.claude', '.credentials.json');
-let CLAUDE_BIN = path.join(HOME, '.local', 'bin', 'claude');
+let CLAUDE_BIN = require('./casa').CLAUDE_BIN;
 let LAST_GOOD_PATH = path.join(HOME, '.151machine', 'claude-usage-last.json');
 let PLAN_PATH = path.join(HOME, '.151machine', 'claude-plan.json');
 let ACCOUNT_PATH = path.join(HOME, '.claude.json'); // the CLI's own settings, no secrets in the part read
@@ -288,6 +288,13 @@ function readAccountPlan() {
     const key = String(name || '').trim().toLowerCase();
     if (PLANS.includes(key)) plan = key;
   } catch (_) { /* no file, no account, odd shape: unknown */ }
+  // Un account che non lo scrive lì (visto su un Pro, #59w9): il tipo d'abbonamento accanto al gettone.
+  if (!plan) {
+    try {
+      const t = String(JSON.parse(fs.readFileSync(path.join(path.dirname(ACCOUNT_PATH), '.claude', '.credentials.json'), 'utf8')).claudeAiOauth.subscriptionType || '').toLowerCase();
+      if (PLANS.includes(t)) plan = t;
+    } catch (_) { /* resta ignoto */ }
+  }
   _account = { at: now, plan };
   return plan;
 }
@@ -360,8 +367,12 @@ async function usageFromAnthropic(fresh) {
   return _inflight;
 }
 
+// Il piano di adesso: quello scelto nel contatore, se no quello dell'account; null = non si sa.
+function planNow() { return readPlan() || readAccountPlan(); }
+
 module.exports = {
   getClaudeCliUsage,
+  planNow,
   savePlan,
   PLANS,
   _internal: {

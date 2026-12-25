@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { logEvent } = require('./event-log');
+const { dati } = require('./casa');
 const chiParla = require('./chi-parla'); // #nm2c: chi parla nella chat
 const proprietario = require('./proprietario');
 const nomiFlotta = require('./nomi-flotta'); // #sn13: i nomi di lancio della flotta
@@ -16,7 +17,7 @@ const {
 
 class SessionManager {
   constructor(storePath) {
-    this.storePath = storePath || path.join(__dirname, 'sessions.json');
+    this.storePath = storePath || dati('server', 'sessions.json');
     // Rolling backup of the last good sessions.json — a parse-fail on the main
     // file must NOT silently wipe every chat; load() falls back to this.
     this.bakPath = this.storePath + '.bak';
@@ -310,7 +311,7 @@ class SessionManager {
       catch (e) { console.error('[SESSION] sdk evict failed:', e.message); }
     }
     this.sessions.delete(id);
-    const uploadDir = path.join(__dirname, 'uploads', id);
+    const uploadDir = dati('server', 'uploads', id);
     if (fs.existsSync(uploadDir)) {
       fs.rmSync(uploadDir, { recursive: true, force: true });
     }

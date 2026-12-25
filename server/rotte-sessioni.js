@@ -112,9 +112,12 @@ app.patch('/api/sessions/:id/team', (req, res) => {
 // right now (the name shown for a default). One truth: server/model-fallback.js.
 app.get('/api/models', (_req, res) => {
   const { listExactModels, displayModelFor, resolveModelChain, MODEL_FAMILIES } = require('./model-fallback');
+  // Pro non ha i Fable: non si offrono (25/12 #ea37). Piano ignoto = tutti.
+  const pro = require('./claude-cli-usage').planNow() === 'pro';
+  const ce = (id) => !(pro && /^(claude-)?fable/.test(id));
   res.json({
-    models: listExactModels(),
-    families: Object.fromEntries(MODEL_FAMILIES.map((f) => [f, displayModelFor(f)])),
+    models: listExactModels().filter(ce),
+    families: Object.fromEntries(MODEL_FAMILIES.filter(ce).map((f) => [f, displayModelFor(f)])),
     default: resolveModelChain()[0],
   });
 });

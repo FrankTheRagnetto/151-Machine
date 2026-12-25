@@ -141,14 +141,14 @@ function card() {
   blocco('W', () => {
     ok(et(b(games())) === 'your choice', 'W. Games 23:50: in attesa dell\'aiutante, risposta con <options> → «your choice»');
     ok(/\bawaiting\b/.test(b(games())) && !/is-live/.test(b(games())), 'W. … col colore dell\'attesa, non il blu di chi lavora');
-    ok(et(b(games({ readAt: T + 5 }))) === 'working', 'W. letta dopo l\'inizio dell\'attesa → «working»');
+    ok(et(b(games({ readAt: T + 5 }))) === 'subagents', 'W. letta dopo l\'inizio dell\'attesa → «subagents» (#fwp7)');
     ok(et(b(games({ readAt: T - 60000 }))) === 'your choice', 'W. letta PRIMA dell\'attesa → resta «your choice»');
     win.activeSessionId = '0486e94a';
     ok(et(b(games())) !== 'your choice', 'W. aperta adesso → niente «your choice» (la sta guardando)');
     win.activeSessionId = null;
-    ok(et(b(games({ backgroundHoldReply: 'Aspetto l\'aiutante, poi ti dico.' }))) === 'working', 'W. in attesa, risposta senza domanda → «working»');
-    ok(et(b(games({ backgroundHoldReply: 'Pagina pronta: ready to see sul telefono.' }))) === 'working', 'W. in attesa, «ready to see» → «working» (#pv13: non chiede niente)');
-    ok(et(b(games({ backgroundHoldReply: '', history: [{ role: 'assistant', content: scelta }] }))) === 'working',
+    ok(et(b(games({ backgroundHoldReply: 'Aspetto l\'aiutante, poi ti dico.' }))) === 'subagents', 'W. in attesa, risposta senza domanda → «subagents» (#fwp7)');
+    ok(et(b(games({ backgroundHoldReply: 'Pagina pronta: ready to see sul telefono.' }))) === 'subagents', 'W. in attesa, «ready to see» → «subagents» (#fwp7) (#pv13: non chiede niente)');
+    ok(et(b(games({ backgroundHoldReply: '', history: [{ role: 'assistant', content: scelta }] }))) === 'subagents',
       'W. in attesa senza testo del tratto: la scelta VECCHIA della storia non conta');
   });
 
@@ -160,14 +160,14 @@ function card() {
   blocco('I', () => {
     win.awaitingSessions.add('bee44d00');
     const dj = (ultima) => ({ id: 'bee44d00', title: 'DJ', status: 'idle', backgroundTasks: 1,
-      history: [{ role: 'assistant', content: ultima }] });
+      backgroundTaskList: [{ id: 'a1', description: 'copia', type: 'local_agent' }], history: [{ role: 'assistant', content: ultima }] });
     ok(et(b(dj('1. Tengo i bassi? 2. Il cue? 3. Loop? 4. Sync? 5. Registro?'))) === 'your answer', 'I. DJ, turno chiuso con 5 domande e un aiutante vivo → «your answer»');
-    ok(et(b(dj('Ho lanciato la copia, ti dico quando finisce.'))) === 'working', 'I. turno chiuso senza domanda, aiutante vivo → «working»');
-    ok(et(b({ id: 'bee44d00', title: 'DJ', status: 'idle', backgroundTasks: 0, history: [{ role: 'assistant', content: 'Finito.' }] })) === 'waiting for you',
-      'I. turno chiuso, niente aiutanti → «waiting for you» (come prima)');
+    ok(et(b(dj('Ho lanciato la copia, ti dico quando finisce.'))) === 'subagents', 'I. turno chiuso senza domanda, aiutante vivo → «subagents» (#fwp7)');
+    ok(et(b({ id: 'bee44d00', title: 'DJ', status: 'idle', backgroundTasks: 0, history: [{ role: 'assistant', content: 'Finito.' }] })) === 'your move',
+      'I. turno chiuso, niente aiutanti → «your move» (#fwp7; prima «waiting for you»)');
     win.awaitingSessions.delete('bee44d00');
-    ok(et(b({ id: 'x', title: 'X', status: 'idle', backgroundTasks: 1, history: [{ role: 'assistant', content: 'Quale?' }] })) === 'working',
-      'I. aiutante vivo, risposta già letta (non awaiting) → «working»');
+    ok(et(b({ id: 'x', title: 'X', status: 'idle', backgroundTasks: 1, history: [{ role: 'assistant', content: 'Quale?' }] })) === 'waiting',
+      'I. lavoro vivo (solo il conto, senza elenco), risposta già letta → «waiting» (#fwp7: tace e aspetta)');
   });
 
   blocco('U', () => {

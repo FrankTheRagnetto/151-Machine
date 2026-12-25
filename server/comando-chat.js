@@ -15,6 +15,7 @@
 // Prova: tests/comando-chat.test.js
 const { spawn } = require('child_process');
 const os = require('os');
+const casa = require('./casa');
 const crypto = require('crypto');
 const proprietario = require('./proprietario');
 
@@ -29,14 +30,21 @@ function eComando(testo) {
   return typeof testo === 'string' && /^!\s*\S/.test(testo) && !/^!!/.test(testo);
 }
 
+// Il guscio del PC: bash, o PowerShell su Windows (uscita in UTF-8 e il codice del comando, non il suo 0/1).
+function guscio(cmd, win = casa.WIN) {
+  if (!win) return ['bash', ['-lc', cmd]];
+  return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+    `[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${cmd}\n$ok = $?\nif ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $ok) { exit 1 }`]];
+}
+
 function runCommand(cmd, { cwd, env, timeoutS = TIMEOUT_S } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
     let out = '';
     let cut = false;
     let timedOut = false;
-    const child = spawn('bash', ['-lc', cmd], {
-      cwd: cwd || os.homedir(), env: env || process.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawn(...guscio(cmd), {
+      cwd: cwd || os.homedir(), env: casa.ambientePowershell(env), detached: !casa.WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
     const add = (buf) => {
       if (out.length >= MAX_OUT) { cut = true; return; }
@@ -47,8 +55,8 @@ function runCommand(cmd, { cwd, env, timeoutS = TIMEOUT_S } = {}) {
     child.stderr.on('data', add);
     const timer = setTimeout(() => {
       timedOut = true;
-      try { process.kill(-child.pid, 'SIGTERM'); } catch (_) {}
-      setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch (_) {} }, 3000).unref();
+      casa.fermaAlbero(child.pid, 'SIGTERM');
+      setTimeout(() => casa.fermaAlbero(child.pid, 'SIGKILL'), 3000).unref();
     }, timeoutS * 1000);
     const end = (code, signal, error) => {
       clearTimeout(timer);

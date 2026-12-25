@@ -195,6 +195,24 @@ function cardState(s, isAwaiting, isActive) {
   return '';
 }
 
+// [25/12/2026 #fwp7] La parola dell'etichetta. Il proprietario, 24/12: «6 working, nothing moving»: «working»
+// copriva anche chi aspettava da un'ora. 25/12, provata e tolta una riga di testo sotto il nome
+// («random information»): «make the previous simple system better. Working, subagents, waiting,
+// your move, idle, done». Lo stato (colori, bordo) resta quello di cardState; qui solo la parola:
+//   working    il modello parla ADESSO;
+//   subagents  tace, e lavorano i suoi aiutanti (agenti, workflow: come server/al-director.js);
+//   waiting    tace, e aspetta un comando lungo, un'altra sessione o un apparecchio (s.aspetta);
+//   idle       ferma, niente in corso;   done / your … restano di cardState.
+function parolaStato(s, state) {
+  if (state === 'working') {
+    if (s.status === 'busy' && s.backgroundWaiting !== true) return 'working';
+    var lista = Array.isArray(s.backgroundTaskList) ? s.backgroundTaskList : [];
+    return lista.some(function(t) { return /agent|workflow/i.test(String((t && t.type) || '')); }) ? 'subagents' : 'waiting';
+  }
+  if (state === '') return (Array.isArray(s.aspetta) && s.aspetta.length) ? 'waiting' : 'idle';
+  return state;
+}
+
 // [13/12 #wy13] «Chiede al proprietario?» (choice/yes/answer/move), la domanda
 // aperta mentre lavora e la sua etichetta in testata: public/js/chiede-all-utente.js.
 var _C = function() { return (typeof window !== 'undefined' && window.ChiedeAllUtente) || null; };
@@ -275,6 +293,8 @@ window.applyBackgroundUpdate = function applyBackgroundUpdate(msg) {
   s.backgroundHoldSince = Number(msg.holdSince) || null;
   // [13/12/2026 #wy13] La domanda aperta al proprietario (null = chiusa o nessuna).
   s.askNico = msg.domanda && msg.domanda.what ? msg.domanda : null;
+  // [25/12/2026 #fwp7] Chi aspetta (un'altra sessione, un apparecchio): l'etichetta dice «waiting».
+  s.aspetta = Array.isArray(msg.aspetta) ? msg.aspetta : [];
   avvisaSeChiede(s);
   if (s.id === window.activeSessionId) syncStopForBackground();
   window.renderSessionList();
@@ -297,7 +317,6 @@ function buildSessionItemHtml(s, isDirector, displayTitle, iconOverride) {
   const modelLabel = prettifyModelId(modelId);
   const isActive = s.id === window.activeSessionId;
   const isAwaiting = window.awaitingSessions.has(s.id) && !isActive;
-  const wasOpened = !!(window.openedSessions && window.openedSessions.has(s.id));
   const teamIcon = iconOverride || getTeamIcon(s.team);
   // Punti 1+2 (2026-08-11): the NAME always sits on top; the row UNDER the name is
   // EITHER a plain-language status label OR the message preview — never both.
@@ -314,19 +333,19 @@ function buildSessionItemHtml(s, isDirector, displayTitle, iconOverride) {
   var underNameHtml;
   if (state === 'done') {
     underNameHtml = '<div class="session-status-label is-done">done</div>';
-  } else if (state === 'working') {
-    underNameHtml = '<div class="session-status-label is-busy">working</div>';
+  } else if (state === 'working' || state === '') {
+    // [25/12/2026 #fwp7] working / subagents / waiting / idle (parolaStato). «idle» prende il posto
+    // dell'anteprima grigia dell'ultimo messaggio: una parola sola, uguale per tutte.
+    var parola = parolaStato(s, state);
+    var su = parola === 'waiting' && Array.isArray(s.aspetta) && s.aspetta[0] ? 'waiting on ' + s.aspetta[0].chi + (s.aspetta[0].cosa ? ': ' + s.aspetta[0].cosa : '') : '';
+    underNameHtml = '<div class="session-status-label ' + (parola === 'idle' ? 'is-idle' : parola === 'waiting' ? 'is-hold' : 'is-busy') + '"' + (su ? ' title="' + escapeHtml(su) + '"' : '') + '>' + parola + '</div>';
   } else if (state === 'waiting') {
     var what = awaitingWhat(s);
     // [lead #mw01, screenshot 412px] «waiting for you · choice» si troncava e
     // si perdeva il COSA: corto in riga («your choice/answer»: cosa
     // aspetta da LUI), lungo nel tooltip.
     var lungo = 'waiting for you' + (what ? ' · ' + what : '') + (domandaMentreLavora(s) ? ' (still working)' : '');
-    underNameHtml = '<div class="session-status-label is-awaiting" title="' + lungo + '">' + (what ? 'your ' + what : 'waiting for you') + '</div>';
-  } else if (wasOpened) {
-    underNameHtml = '<div class="session-preview">' + escapeHtml(s.lastMessage || 'New session') + '</div>';
-  } else {
-    underNameHtml = '<div class="session-preview session-preview-empty">&nbsp;</div>';
+    underNameHtml = '<div class="session-status-label is-awaiting" title="' + lungo + '">' + (what ? 'your ' + what : 'your move') + '</div>';
   }
   var statusClass = s.status === 'busy' ? ' busy-session' : ' idle-session';
   var teamClass = s.team ? ' team-' + s.team : '';
@@ -469,7 +488,7 @@ window.renderSessionList = function renderSessionList() {
   // 1 — Director (special gold card / placeholder)
   if (directorSession) {
     html += buildSessionItemHtml(directorSession, true, fleetDisplayName(directorSession, 'director'), TEAMS.director.icon);
-  } else {
+  } else if (!window.SENZA_DIRECTOR) { // #g65d: nessun comando /director su questo PC
     html += '<button class="director-placeholder" id="director-start" title="DIRECTOR">' +
               '<span class="director-placeholder-icon">' + TEAMS.director.icon + '</span>' +
               '<span class="director-placeholder-text">' +

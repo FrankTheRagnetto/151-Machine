@@ -358,10 +358,6 @@
       font-weight: 700;
     }
     .session-item.director.active .session-title { color: #fff7d6; }
-    .session-item.active .session-preview {
-      color: var(--text);
-      opacity: 0.75;
-    }
     .session-item.active .session-time {
       color: var(--accent-bright);
       opacity: 0.9;
@@ -399,7 +395,6 @@
       border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
       opacity: 0.85;
     }
-    .session-preview { font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; opacity: 0.5; }
     /* [17/10/2026, il proprietario] Riga 2 della card: a sinistra lo stato (dal 01/12:
        DONE, WORKING, WAITING FOR YOU) o l'inizio dell'ultimo messaggio coi puntini, a
        destra la pastiglia del modello. Riga 1 resta al solo nome. */
@@ -414,7 +409,6 @@
        non si stringe; è l'etichetta a stringersi coi puntini (prima
        flex-shrink:0 faceva traboccare la riga e la pastiglia sbordava). */
     .session-sub .session-status-label { margin-top: 0; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .session-sub .session-preview { flex: 1; min-width: 0; margin-top: 0; }
     .session-sub .session-model-pill { margin-left: auto; flex-shrink: 0; }
 
     /* Session awaiting input (unread response) — bright highlight */
@@ -493,8 +487,6 @@
       text-transform: uppercase;
       white-space: nowrap;
     }
-    /* Empty spacer for idle/never-opened cards — keeps row height uniform. */
-    .session-preview-empty { opacity: 0; }
     /* "risposta pronta" — solid ready color, mirrors the awaiting dot. */
     .session-status-label.is-awaiting {
       color: var(--bg, #0a0a0a);
@@ -511,6 +503,17 @@
        Dal 01/12/2026 (il proprietario #mw01) dice «working» (is-busy): is-waiting tolto. */
     /* [01/12/2026, il proprietario #mw01] «done»: chiusa col Wrap. Quieta, mai blu (eredita
        i toni del vecchio is-stopped del 29/10, tolto con «stopped»). */
+    /* [25/12/2026 #fwp7] «waiting»: tace e aspetta (un comando lungo, un'altra sessione). Stesso
+       blu di chi lavora, ma fermo: niente fondo, niente alone. «idle»: ferma, la più quieta. */
+    .session-status-label.is-hold {
+      color: rgb(var(--cyan-rgb));
+      border: 1px dashed rgba(var(--cyan-rgb), 0.7);
+    }
+    .session-status-label.is-idle {
+      color: var(--text-dim);
+      opacity: 0.6;
+      padding-left: 0;
+    }
     .session-status-label.is-done {
       color: var(--text-dim);
       border: 1px solid var(--text-dim);

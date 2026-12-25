@@ -21,8 +21,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 
-const REPO_ROOT = path.join(__dirname, '..');
-const CACHE_DIR = path.join(REPO_ROOT, '.cache', 'tts');
+const CACHE_DIR = require('./casa').dati('.cache', 'tts');
 
 const VOICE = 'en-GB-RyanNeural';
 
